@@ -71,6 +71,7 @@ const statuses = Array.from(new Set(storiesWithEpisodes.map((s) => s.status || '
             <td><span class="badge">{s.status || 'Draft'}</span></td>
             <td class="mono">{s.revision ?? 1}</td>
             <td>
+              <a class="mono" href={`/studio/review/?scope=all&storyId=${s.pageId}`}>Review</a> &middot;
               <a class="mono" href={`/studio/stories/${s.pageId}/`}>Variants</a> &middot;
               <a class="mono" href={`/studio/editor/${s.pageId}/?kind=story`}>Edit</a>
             </td>

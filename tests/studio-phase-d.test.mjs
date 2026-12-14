@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { approveWebsitePublication, toSafeCsvCell } from '../src/lib/studio/notion-writer.ts';
+import { extractStorySelectionScore, sortPlatformVariants } from '../src/lib/studio/story-helpers.ts';
 
 const PAGE_UUID = '22222222-2222-4222-8222-222222222222';
 
@@ -108,4 +109,15 @@ test('toSafeCsvCell neutralizes spreadsheet formula injection', () => {
   assert.equal(toSafeCsvCell('+1+1'), `"'+1+1"`);
   assert.equal(toSafeCsvCell('@SUM(A1)'), `"'@SUM(A1)"`);
   assert.equal(toSafeCsvCell('He said "hi"'), `"He said ""hi"""`);
+});
+
+test('extractStorySelectionScore and sortPlatformVariants order publications properly', () => {
+  assert.equal(extractStorySelectionScore('2026-12-14 to 2026-12-14 IST | Backlog / review | 82/100\n\nContext: x'), '82/100');
+  assert.equal(extractStorySelectionScore('No score here'), null);
+  const sorted = sortPlatformVariants([
+    { platform: 'X' },
+    { platform: 'Daily Deploy' },
+    { platform: 'LinkedIn' },
+  ]);
+  assert.deepEqual(sorted.map((s) => s.platform), ['Daily Deploy', 'LinkedIn', 'X']);
 });

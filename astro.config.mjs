@@ -101,6 +101,50 @@ function studioDevBridgePlugin() {
           res.end(JSON.stringify({ ok: false, statusCode: 500, error: err instanceof Error ? err.message : String(err) }));
         }
       });
+
+      server.middlewares.use('/__studio/di-media', async (req, res, next) => {
+        if (req.method !== 'GET') return next();
+        try {
+          const { loadDeveloperIntelligenceMediaManifest } = await import('./src/lib/studio/media-studio.ts');
+          const items = loadDeveloperIntelligenceMediaManifest();
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify(items));
+        } catch (err) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify([]));
+        }
+      });
+
+      server.middlewares.use('/__studio/di-media-file', async (req, res, next) => {
+        if (req.method !== 'GET') return next();
+        try {
+          const fs = await import('node:fs');
+          const path = await import('node:path');
+          const u = new URL(req.url || '', 'http://127.0.0.1');
+          const sha = (u.searchParams.get('sha256') || '').toLowerCase();
+          const { loadDeveloperIntelligenceMediaManifest } = await import('./src/lib/studio/media-studio.ts');
+          const entry = loadDeveloperIntelligenceMediaManifest().find((e) => e.sha256.toLowerCase() === sha);
+          if (!entry || !entry.localAvailable) {
+            res.statusCode = 404;
+            res.end('Not found');
+            return;
+          }
+          const diRoot = path.resolve(process.cwd(), '..', 'DeveloperIntelligence');
+          const filePath = path.resolve(diRoot, entry.file);
+          const ext = path.extname(filePath).toLowerCase();
+          const mime = ext === '.png' ? 'image/png' : ext === '.svg' ? 'image/svg+xml' : ext === '.gif' ? 'image/gif' : 'application/octet-stream';
+          res.statusCode = 200;
+          res.setHeader('Content-Type', mime);
+          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.end(fs.readFileSync(filePath));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end('Error');
+        }
+      });
     },
   };
 }

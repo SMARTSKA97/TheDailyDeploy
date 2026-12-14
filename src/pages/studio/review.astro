@@ -2,6 +2,9 @@
 import StudioLayout from '../../layouts/StudioLayout.astro';
 import { getStudioSnapshot } from '../../lib/studio/notion-studio';
 import { getRuntimeEnv } from '../../lib/studio/env';
+import { extractStorySelectionScore, sortPlatformVariants } from '../../lib/studio/story-helpers';
+import { getDiMediaManifestForStudio } from '../../lib/studio/media-studio';
+import { sanitizeMarkdownToHtml, estimateReadingTimeMinutes } from '../../lib/publishing/sanitizer.mjs';
 import type { StudioSession } from '../../lib/studio/auth';
 
 export const prerender = false;
@@ -10,10 +13,28 @@ const session = (Astro.locals as any).studioSession as StudioSession;
 const runtimeEnv = await getRuntimeEnv();
 const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
 
-const stories = snapshot.stories;
+const scope = Astro.url.searchParams.get('scope') === 'all' ? 'all' : 'with-variants';
+const storiesWithVariants = snapshot.stories.filter((st) =>
+  snapshot.calendar.some((c) => c.storyIds.includes(st.pageId)),
+);
+const stories = scope === 'all' ? snapshot.stories : storiesWithVariants.length > 0 ? storiesWithVariants : snapshot.stories;
+
+const storyIdParam = Astro.url.searchParams.get('storyId');
 const stepParam = Number(Astro.url.searchParams.get('step') || '0');
-const idx = Number.isNaN(stepParam) ? 0 : Math.max(0, Math.min(stepParam, Math.max(0, stories.length - 1)));
+let idx = Number.isNaN(stepParam) ? 0 : Math.max(0, Math.min(stepParam, Math.max(0, stories.length - 1)));
+if (storyIdParam) {
+  const foundIdx = stories.findIndex((s) => s.pageId === storyIdParam || s.stableId === storyIdParam);
+  if (foundIdx >= 0) idx = foundIdx;
+}
 const story = stories[idx] || null;
+
+const diMedia = await getDiMediaManifestForStudio(Astro.url.origin);
+const matchedDiMedia = story
+  ? diMedia.filter((m) => {
+      const hay = `${story.title} ${story.markdown}`.toLowerCase();
+      return m.topic && hay.includes(m.topic.toLowerCase());
+    })
+  : [];
 
 const linkedJournal = story ? snapshot.journal.filter((j) => story.journalIds.includes(j.pageId)) : [];
 const linkedCalendar = story ? snapshot.calendar.filter((c) => c.storyIds.includes(story.pageId)) : [];
@@ -21,18 +42,103 @@ const calIds = new Set(linkedCalendar.map((c) => c.pageId));
 const linkedPubs = snapshot.publications.filter((p) => p.entryIds.some((eid: string) => calIds.has(eid)));
 const linkedMedia = story ? snapshot.media.filter((m) => m.storyIds.includes(story.pageId)) : [];
 
+// Build unified platform variants (prefer Daily Deploy Publications record for Daily Deploy web tab)
+const rawVariants = [
+  ...linkedPubs.map((p) => ({
+    key: `pub-${p.pageId}`,
+    pageId: p.pageId,
+    kind: 'publication' as const,
+    platform: 'Daily Deploy',
+    title: p.title,
+    slug: p.slug,
+    markdown: p.markdown || '',
+    renderedHtml: sanitizeMarkdownToHtml(p.markdown || ''),
+    readingTime: estimateReadingTimeMinutes(p.markdown || ''),
+    status: p.status || 'Draft',
+    publicApproval: p.publicApproval,
+    revision: p.revision ?? 1,
+    approvedRevision: p.approvedRevision,
+    dueAt: p.dueAt || '',
+    lastEdited: p.lastEdited || '',
+    media: snapshot.media.filter((m) => p.mediaIds.includes(m.pageId)),
+  })),
+  ...linkedCalendar
+    .filter((c) => !(c.platform === 'Daily Deploy' && linkedPubs.length > 0))
+    .map((c) => ({
+      key: `cal-${c.pageId}`,
+      pageId: c.pageId,
+      kind: 'calendar' as const,
+      platform: c.platform || 'Social',
+      title: c.title,
+      slug: '',
+      markdown: c.markdown || '',
+      renderedHtml: '',
+      readingTime: estimateReadingTimeMinutes(c.markdown || ''),
+      status: c.status || 'Draft',
+      publicApproval: c.publicApproval,
+      revision: c.revision ?? 1,
+      approvedRevision: c.approvedRevision,
+      dueAt: c.dueAt || '',
+      lastEdited: c.lastEdited || '',
+      media: snapshot.media.filter((m) => c.mediaIds.includes(m.pageId)),
+    })),
+];
+
+const variants = sortPlatformVariants(rawVariants);
+const selectionScore = story ? extractStorySelectionScore(story.markdown) : null;
+
 const linkedinCount = snapshot.calendar.filter((c) => c.platform === 'LinkedIn' && c.status === 'Scheduled').length;
 const xCount = snapshot.calendar.filter((c) => c.platform === 'X' && c.status === 'Scheduled').length;
 const webReadyCount = snapshot.publications.filter((p) => p.status === 'Available to Deploy').length;
 ---
 <StudioLayout title="Weekly Review Mode" session={session}>
+  <style>
+    .review-tabs {
+      display: flex;
+      gap: 0.45rem;
+      overflow-x: auto;
+      padding-bottom: 0.35rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 1rem;
+    }
+    .review-tab {
+      white-space: nowrap;
+      padding: 0.45rem 0.85rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .review-tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    :root[data-theme='dark'] .review-tab.active {
+      color: #0d1117;
+    }
+    .variant-panel { display: none; }
+    .variant-panel.active { display: block; }
+  </style>
+
   <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.75rem;">
     <div>
       <h1 style="margin-bottom: 0.25rem;">Guided Weekly Review</h1>
-      <p class="muted" style="margin: 0;">Step through each engineering story, confirm claims, edit platform variants, copy social posts, and queue Daily Deploy articles.</p>
+      <p class="muted" style="margin: 0;">Review finished platform publications, edit variants inline, copy social posts, and inspect exact website previews.</p>
     </div>
-    <div class="mono muted" style="font-size: 0.84rem;">
-      Weekly Targets: LinkedIn {linkedinCount}/7 &middot; X {xCount}/7 &middot; Web Ready {webReadyCount}/7
+    <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+      <span class="mono muted" style="font-size: 0.82rem;">
+        Targets: LinkedIn {linkedinCount}/7 &middot; X {xCount}/7 &middot; Web {webReadyCount}/7
+      </span>
+      <a class={`filter-pill ${scope === 'with-variants' ? 'active' : ''}`} href="/studio/review/?scope=with-variants">
+        Ready Drafts ({storiesWithVariants.length})
+      </a>
+      <a class={`filter-pill ${scope === 'all' ? 'active' : ''}`} href="/studio/review/?scope=all">
+        All Stories ({snapshot.stories.length})
+      </a>
     </div>
   </div>
 
@@ -40,89 +146,305 @@ const webReadyCount = snapshot.publications.filter((p) => p.status === 'Availabl
     <div class="card" style="margin-top: 1.5rem;"><p class="muted">No engineering stories available to review.</p></div>
   ) : (
     <div style="margin-top: 1.25rem;">
-      <div class="card" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.25rem;">
-        <div class="mono">
-          Story <strong>{idx + 1}</strong> of <strong>{stories.length}</strong> &middot;
-          <span class="badge">{story.status || 'Draft'}</span>
-        </div>
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-          {idx > 0 && <a class="btn" href={`/studio/review/?step=${idx - 1}`}>&larr; Previous</a>}
-          <button type="button" id="review-later-btn" class="btn" data-story-id={story.pageId}>Review Later</button>
-          <button type="button" id="mark-reviewed-btn" class="btn btn-primary" data-story-id={story.pageId}>Mark Reviewed</button>
-          {idx < stories.length - 1 && <a class="btn" href={`/studio/review/?step=${idx + 1}`}>Skip / Next &rarr;</a>}
-        </div>
-      </div>
-
-      <div class="grid grid-2">
-        <section class="card">
-          <h2>{story.title}</h2>
-          <pre style="white-space: pre-wrap; font-family: var(--font-sans); font-size: 0.9rem; margin: 0;">{story.markdown || 'No narrative body.'}</pre>
-
-          {linkedJournal.length > 0 && (
-            <div style="margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 0.75rem;">
-              <strong class="mono" style="font-size: 0.82rem;">Claims / Journal Entries ({linkedJournal.length})</strong>
-              <ul style="margin: 0.4rem 0 0; padding-left: 1.25rem; font-size: 0.86rem;">
-                {linkedJournal.map((j) => (
-                  <li>
-                    {j.title} <span class="badge">{j.status}</span>
-                    <a href={`/studio/editor/${j.pageId}/?kind=journal`} class="mono" style="margin-left: 0.4rem;">Confirm &rarr;</a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div style="margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 0.75rem;">
-            <strong class="mono" style="font-size: 0.82rem;">Attached Media ({linkedMedia.length})</strong>
-            {linkedMedia.length === 0 ? (
-              <p class="muted" style="font-size: 0.84rem; margin: 0.25rem 0 0;">No media attached. <a href="/studio/media/">Open Media Studio &rarr;</a></p>
-            ) : (
-              <ul style="margin: 0.4rem 0 0; padding-left: 1.25rem; font-size: 0.84rem;">
-                {linkedMedia.map((m) => <li>{m.title} ({m.status})</li>)}
-              </ul>
+      <!-- Navigation & Progress Header -->
+      <div class="card" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem;">
+        <div style="flex: 1 1 300px;">
+          <div class="mono muted" style="font-size: 0.8rem; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            <span>Story <strong>{idx + 1}</strong> of <strong>{stories.length}</strong></span>
+            <select id="story-jump-select" class="search-input" style="padding: 0.2rem 0.5rem; font-size: 0.78rem; max-width: 260px;" aria-label="Jump to story">
+              {stories.map((s, sIdx) => (
+                <option value={String(sIdx)} selected={sIdx === idx}>
+                  {sIdx + 1}. {s.title.slice(0, 60)}
+                </option>
+              ))}
+            </select>
+            <span class="badge">{story.status || 'Draft'}</span>
+            {selectionScore && (
+              <span class="badge" title="Internal story-selection triage score from Developer Intelligence (not publication quality)">
+                Story-Selection Score (Internal): {selectionScore}
+              </span>
             )}
           </div>
-        </section>
-
-        <section class="card">
-          <h2>Platform Variants ({linkedCalendar.length + linkedPubs.length})</h2>
-          <div style="display: flex; flex-direction: column; gap: 0.75rem;">
-            {linkedCalendar.map((c) => (
-              <div class="card" style="background: var(--bg-subtle); padding: 0.75rem;">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span class="badge badge-accent">{c.platform}</span>
-                  <span class="badge">{c.status}</span>
-                </div>
-                <div style="font-weight: 600; margin: 0.35rem 0;">{c.title}</div>
-                <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
-                  <a class="btn" href={`/studio/editor/${c.pageId}/?kind=calendar`} style="padding: 0.25rem 0.6rem; font-size: 0.8rem;">Edit</a>
-                  <button type="button" class="btn copy-btn" data-text={c.markdown || ''} style="padding: 0.25rem 0.6rem; font-size: 0.8rem;">Copy</button>
-                </div>
-              </div>
-            ))}
-
-            {linkedPubs.map((p) => (
-              <div class="card" style="background: var(--bg-subtle); padding: 0.75rem;">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span class="badge badge-accent">Daily Deploy (Web)</span>
-                  <span class="badge">{p.status}</span>
-                </div>
-                <div style="font-weight: 600; margin: 0.35rem 0;">{p.title}</div>
-                <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
-                  <a class="btn btn-primary" href={`/studio/article-preview/${p.pageId}/`} style="padding: 0.25rem 0.6rem; font-size: 0.8rem;">Exact Preview</a>
-                  <a class="btn" href={`/studio/editor/${p.pageId}/?kind=publication`} style="padding: 0.25rem 0.6rem; font-size: 0.8rem;">Edit &amp; Queue</a>
-                </div>
-              </div>
-            ))}
-          </div>
-          <p id="review-progress-msg" class="mono muted" style="margin-top: 1rem; font-size: 0.8rem;"></p>
-        </section>
+          <h2 style="margin: 0.35rem 0 0; font-size: 1.2rem;">{story.title}</h2>
+        </div>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          {idx > 0 && <a class="btn" href={`/studio/review/?scope=${scope}&step=${idx - 1}`}>&larr; Previous</a>}
+          <button type="button" id="review-later-btn" class="btn" data-story-id={story.pageId}>Review Later</button>
+          <button type="button" id="mark-reviewed-btn" class="btn btn-primary" data-story-id={story.pageId}>Mark Reviewed</button>
+          {idx < stories.length - 1 && <a class="btn" href={`/studio/review/?scope=${scope}&step=${idx + 1}`}>Skip / Next &rarr;</a>}
+        </div>
       </div>
+
+      <!-- Platform Tabs + Secondary Evidence Tab -->
+      <div class="review-tabs" role="tablist" aria-label="Publication variants and evidence">
+        {variants.map((v, vIdx) => (
+          <button
+            type="button"
+            role="tab"
+            class={`review-tab ${vIdx === 0 ? 'active' : ''}`}
+            data-tab-target={v.key}
+            aria-selected={vIdx === 0 ? 'true' : 'false'}
+          >
+            {v.platform} ({v.status})
+          </button>
+        ))}
+        <button
+          type="button"
+          role="tab"
+          class={`review-tab ${variants.length === 0 ? 'active' : ''}`}
+          data-tab-target="evidence-panel"
+          aria-selected={variants.length === 0 ? 'true' : 'false'}
+        >
+          Evidence &amp; Claims ({linkedJournal.length})
+        </button>
+      </div>
+
+      <!-- Primary Platform Publication Panels (Full Text + Inline Edit + Copy + Media + Preview) -->
+      {variants.map((v, vIdx) => {
+        const limit = v.platform === 'X' ? 280 : v.platform === 'LinkedIn' ? 3000 : null;
+        const words = v.markdown.trim() ? v.markdown.trim().split(/\s+/).length : 0;
+        return (
+          <section
+            id={v.key}
+            role="tabpanel"
+            class={`variant-panel card ${vIdx === 0 ? 'active' : ''}`}
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem;">
+              <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+                <span class="badge badge-accent">{v.platform}</span>
+                <span class="badge">Editorial Status: {v.status}</span>
+                <span class="badge">Human Approval: {v.publicApproval ? `Approved (Rev ${v.approvedRevision})` : 'Unapproved'}</span>
+                <span class="mono muted" style="font-size: 0.8rem;">Rev {v.revision}</span>
+              </div>
+              <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                <button type="button" class="btn copy-variant-btn" data-source-id={`ta-${v.key}`}>Copy Body</button>
+                {v.kind === 'publication' && (
+                  <a class="btn" href={`/studio/article-preview/${v.pageId}/`}>Full Website Preview &rarr;</a>
+                )}
+              </div>
+            </div>
+
+            <form
+              class="inline-variant-form grid"
+              style="gap: 0.85rem;"
+              data-page-id={v.pageId}
+              data-kind={v.kind}
+              data-last-edited={v.lastEdited}
+              data-revision={v.revision}
+              data-limit={limit ?? ''}
+            >
+              <div>
+                <label class="mono" style="display: block; font-size: 0.8rem; margin-bottom: 0.25rem;">Publication Title</label>
+                <input type="text" name="title" class="search-input v-title" style="width: 100%;" value={v.title} required />
+              </div>
+
+              <div>
+                <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.25rem;">
+                  <label class="mono" style="font-size: 0.8rem;">Finished Publication Body (Full Text)</label>
+                  <span class="mono muted v-assessment" style="font-size: 0.78rem;">
+                    Editorial Assessment: {v.markdown.length} chars{limit ? ` / ${limit}` : ''} &middot; {words} words &middot; {v.readingTime} min read
+                  </span>
+                </div>
+                <textarea
+                  id={`ta-${v.key}`}
+                  name="markdown"
+                  rows="14"
+                  class="search-input v-markdown"
+                  style="width: 100%; font-family: var(--font-sans); line-height: 1.55;"
+                >{v.markdown}</textarea>
+              </div>
+
+              <div class="grid grid-2">
+                <div>
+                  <label class="mono" style="display: block; font-size: 0.8rem; margin-bottom: 0.25rem;">Due (Asia/Kolkata)</label>
+                  <input type="datetime-local" name="dueAt" class="search-input v-due" style="width: 100%;" value={v.dueAt ? v.dueAt.slice(0, 16) : ''} />
+                </div>
+                <div style="display: flex; align-items: flex-end; justify-content: flex-end; gap: 0.75rem;">
+                  <span class="mono muted v-save-msg" style="font-size: 0.82rem;"></span>
+                  <button type="submit" class="btn btn-primary">Save {v.platform} to Notion</button>
+                </div>
+              </div>
+            </form>
+
+            {/* Associated Media alongside Publication */}
+            <div style="margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 0.85rem;">
+              <strong class="mono" style="font-size: 0.82rem;">
+                Attached &amp; Matched Media ({(v.media.length || linkedMedia.length) + matchedDiMedia.length})
+              </strong>
+              {(v.media.length ? v.media : linkedMedia).length === 0 && matchedDiMedia.length === 0 ? (
+                <p class="muted" style="font-size: 0.84rem; margin: 0.25rem 0 0;">No media attached. <a href="/studio/media/">Open Media Studio &rarr;</a></p>
+              ) : (
+                <div class="grid grid-3" style="margin-top: 0.5rem;">
+                  {(v.media.length ? v.media : linkedMedia).map((m) => (
+                    <div class="card" style="padding: 0.65rem; background: var(--bg-subtle);">
+                      <span class={`badge ${m.status === 'Cleared' ? 'badge-accent' : ''}`}>{m.status || 'Private'}</span>
+                      <div style="font-weight: 600; font-size: 0.86rem; margin-top: 0.3rem;">{m.title}</div>
+                      <div class="muted" style="font-size: 0.78rem;">Alt: {m.alt || 'Missing alt text'}</div>
+                      {m.status === 'Cleared' && m.assetUrl && (
+                        <img src={m.assetUrl} alt={m.alt || m.title} style="max-height: 110px; width: 100%; object-fit: cover; border-radius: 4px; margin-top: 0.4rem;" loading="lazy" />
+                      )}
+                    </div>
+                  ))}
+                  {matchedDiMedia.map((dm) => (
+                    <div class="card" style="padding: 0.65rem; background: var(--bg-subtle);">
+                      <span class="badge">{dm.state} (Local Visual)</span>
+                      <div style="font-weight: 600; font-size: 0.84rem; margin-top: 0.3rem;">{dm.file.split('/').pop()}</div>
+                      {dm.localAvailable && (
+                        <img src={`/api/studio/media/di-file/${dm.sha256}/`} alt={dm.alt} style="max-height: 110px; width: 100%; object-fit: contain; border-radius: 4px; margin-top: 0.4rem;" loading="lazy" />
+                      )}
+                      <div class="muted" style="font-size: 0.76rem; margin-top: 0.3rem;">{dm.alt}</div>
+                      {dm.localAvailable && (
+                        <a class="btn" href={`/api/studio/media/di-file/${dm.sha256}/?download=1`} style="padding: 0.22rem 0.55rem; font-size: 0.76rem; margin-top: 0.4rem;">
+                          Download
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Inline Exact Public Website Preview for Daily Deploy */}
+            {v.kind === 'publication' && (
+              <details style="margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 0.85rem;" open>
+                <summary class="mono" style="cursor: pointer; font-weight: 600; font-size: 0.86rem;">
+                  Exact Public Website Article Preview ({v.slug || 'draft-slug'})
+                </summary>
+                <div class="card prose" style="margin-top: 0.75rem; background: var(--bg-subtle);">
+                  <div class="mono muted" style="font-size: 0.8rem; margin-bottom: 0.35rem;">
+                    {v.readingTime} min read &middot; Rev {v.revision}
+                  </div>
+                  <h2 style="margin-top: 0;">{v.title}</h2>
+                  <div set:html={v.renderedHtml} />
+                </div>
+              </details>
+            )}
+          </section>
+        );
+      })}
+
+      <!-- Secondary Evidence & Claims Panel -->
+      <section
+        id="evidence-panel"
+        role="tabpanel"
+        class={`variant-panel card ${variants.length === 0 ? 'active' : ''}`}
+      >
+        <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
+          <h3 style="margin: 0;">Engineering Evidence Brief (Source Material)</h3>
+          {selectionScore && (
+            <span class="badge">Story-Selection Score (Internal): {selectionScore}</span>
+          )}
+        </div>
+        <p class="muted" style="font-size: 0.84rem; margin-top: 0;">
+          Internal extraction brief from Developer Intelligence used to draft the platform publications above.
+        </p>
+        <pre style="white-space: pre-wrap; font-family: var(--font-sans); font-size: 0.88rem; background: var(--bg-subtle); padding: 1rem; border-radius: 6px; border: 1px solid var(--border);">{story.markdown || 'No narrative brief.'}</pre>
+
+        {linkedJournal.length > 0 && (
+          <div style="margin-top: 1rem;">
+            <strong class="mono" style="font-size: 0.82rem;">Technical Claims / Journal Entries ({linkedJournal.length})</strong>
+            <ul style="margin: 0.4rem 0 0; padding-left: 1.25rem; font-size: 0.86rem;">
+              {linkedJournal.map((j) => (
+                <li>
+                  {j.title} <span class="badge">{j.status}</span>
+                  <a href={`/studio/editor/${j.pageId}/?kind=journal`} class="mono" style="margin-left: 0.4rem;">Confirm &rarr;</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      <p id="review-progress-msg" class="mono muted" style="margin-top: 1rem; font-size: 0.8rem;"></p>
     </div>
   )}
 
-  <script is:inline>
+  <script is:inline define:vars={{ csrfToken: session.csrfToken || '', scope }}>
     (function () {
+      var jumpSel = document.getElementById('story-jump-select');
+      if (jumpSel) {
+        jumpSel.addEventListener('change', function () {
+          window.location.href = '/studio/review/?scope=' + encodeURIComponent(scope) + '&step=' + encodeURIComponent(jumpSel.value);
+        });
+      }
+      // Tab switching
+      var tabs = document.querySelectorAll('.review-tab');
+      var panels = document.querySelectorAll('.variant-panel');
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var targetId = tab.getAttribute('data-tab-target');
+          tabs.forEach(function (t) {
+            var act = t === tab;
+            t.classList.toggle('active', act);
+            t.setAttribute('aria-selected', String(act));
+          });
+          panels.forEach(function (p) {
+            p.classList.toggle('active', p.id === targetId);
+          });
+        });
+      });
+
+      // Copy body from textarea
+      document.querySelectorAll('.copy-variant-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var ta = document.getElementById(btn.getAttribute('data-source-id'));
+          if (!ta) return;
+          try {
+            await navigator.clipboard.writeText(ta.value || '');
+            var orig = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(function () { btn.textContent = orig; }, 1400);
+          } catch (e) {}
+        });
+      });
+
+      // Inline variant live metrics + Notion write-back
+      document.querySelectorAll('.inline-variant-form').forEach(function (form) {
+        var ta = form.querySelector('.v-markdown');
+        var assess = form.querySelector('.v-assessment');
+        var limit = form.getAttribute('data-limit');
+        var msg = form.querySelector('.v-save-msg');
+
+        if (ta && assess) {
+          ta.addEventListener('input', function () {
+            var text = ta.value || '';
+            var words = text.trim() ? text.trim().split(/\s+/).length : 0;
+            var mins = Math.max(1, Math.ceil(words / 200));
+            var limTxt = limit ? ' / ' + limit + (text.length > Number(limit) ? ' (OVER LIMIT)' : '') : '';
+            assess.textContent = 'Editorial Assessment: ' + text.length + ' chars' + limTxt + ' · ' + words + ' words · ' + mins + ' min read';
+          });
+        }
+
+        form.addEventListener('submit', async function (e) {
+          e.preventDefault();
+          if (msg) msg.textContent = 'Saving to Notion...';
+          var res = await fetch('/api/studio/pages/update/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+            body: JSON.stringify({
+              pageId: form.getAttribute('data-page-id'),
+              kind: form.getAttribute('data-kind'),
+              expectedLastEdited: form.getAttribute('data-last-edited'),
+              expectedRevision: Number(form.getAttribute('data-revision') || '1'),
+              title: form.querySelector('.v-title').value,
+              markdown: ta ? ta.value : '',
+              dueAt: form.querySelector('.v-due').value || null,
+            }),
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok) {
+            if (msg) msg.textContent = data.error || 'Save failed';
+            return;
+          }
+          if (data.page) {
+            form.setAttribute('data-last-edited', data.page.lastEdited);
+            form.setAttribute('data-revision', String(data.page.revision ?? 1));
+          }
+          if (msg) msg.textContent = 'Saved & Confirmed (Rev ' + (data.page?.revision ?? '?') + ')';
+        });
+      });
+
+      // Review progress persistence
       var KEY = 'dd-weekly-review-v1';
       function loadState() {
         try { return JSON.parse(localStorage.getItem(KEY) || '{"reviewed":[],"later":[]}'); }
@@ -134,7 +456,7 @@ const webReadyCount = snapshot.publications.filter((p) => p.status === 'Availabl
       function renderSummary() {
         var s = loadState();
         var msg = document.getElementById('review-progress-msg');
-        if (msg) msg.textContent = 'Progress saved locally: ' + s.reviewed.length + ' reviewed · ' + s.later.length + ' deferred';
+        if (msg) msg.textContent = 'Weekly review progress: ' + s.reviewed.length + ' reviewed · ' + s.later.length + ' deferred';
       }
       renderSummary();
 
@@ -160,16 +482,6 @@ const webReadyCount = snapshot.publications.filter((p) => p.status === 'Availabl
           renderSummary();
         });
       }
-
-      document.querySelectorAll('.copy-btn').forEach(function (btn) {
-        btn.addEventListener('click', async function () {
-          try {
-            await navigator.clipboard.writeText(btn.getAttribute('data-text') || '');
-            btn.textContent = 'Copied!';
-            setTimeout(function () { btn.textContent = 'Copy'; }, 1200);
-          } catch (e) {}
-        });
-      });
     })();
   </script>
 </StudioLayout>

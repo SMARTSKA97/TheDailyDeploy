@@ -2,6 +2,7 @@
 import StudioLayout from '../../../layouts/StudioLayout.astro';
 import { getStudioSnapshot } from '../../../lib/studio/notion-studio';
 import { getRuntimeEnv } from '../../../lib/studio/env';
+import { extractStorySelectionScore, sortPlatformVariants } from '../../../lib/studio/story-helpers';
 import type { StudioSession } from '../../../lib/studio/auth';
 
 export const prerender = false;
@@ -17,7 +18,7 @@ const linkedJournal = story
   ? snapshot.journal.filter((j) => story.journalIds.includes(j.pageId))
   : [];
 const linkedCalendar = story
-  ? snapshot.calendar.filter((c) => c.storyIds.includes(story.pageId))
+  ? sortPlatformVariants(snapshot.calendar.filter((c) => c.storyIds.includes(story.pageId)))
   : [];
 const calendarIds = new Set(linkedCalendar.map((c) => c.pageId));
 const linkedPublications = snapshot.publications.filter((p) =>
@@ -26,6 +27,7 @@ const linkedPublications = snapshot.publications.filter((p) =>
 const linkedMedia = story
   ? snapshot.media.filter((m) => m.storyIds.includes(story.pageId))
   : [];
+const selectionScore = story ? extractStorySelectionScore(story.markdown) : null;
 ---
 <StudioLayout title={story ? story.title : 'Story Not Found'} session={session}>
   <nav class="mono muted" style="margin-bottom: 1rem;">
@@ -45,10 +47,52 @@ const linkedMedia = story
         <a class="btn btn-primary" href={`/studio/editor/${story.pageId}/?kind=story`}>Edit Story Narrative</a>
       </div>
 
-      <section class="card" style="margin-top: 1.25rem;">
-        <h2>Verified Engineering Narrative</h2>
-        <pre style="white-space: pre-wrap; font-family: var(--font-sans); background: none; border: none; padding: 0; margin: 0;">{story.markdown || 'No Markdown content.'}</pre>
+      <section class="section" style="margin-top: 1.25rem;">
+        <h2>Finished Platform Publications ({linkedCalendar.length + linkedPublications.length})</h2>
+        <div class="grid" style="gap: 1rem;">
+          {linkedPublications.map((p) => (
+            <article class="card">
+              <div style="display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+                <span class="badge badge-accent">Daily Deploy (Web)</span>
+                <span class="badge">{p.status} &middot; Approval: {String(p.publicApproval)}</span>
+              </div>
+              <h3 style="margin-top: 0.5rem;">{p.title}</h3>
+              <p class="mono muted" style="font-size: 0.8rem;">
+                Slug: {p.slug || '—'} &middot; Rev {p.revision ?? 1}
+              </p>
+              <pre style="white-space: pre-wrap; font-family: var(--font-sans); font-size: 0.9rem; background: var(--bg-subtle); padding: 0.85rem; border-radius: 6px; border: 1px solid var(--border);">{p.markdown || '(No content)'}</pre>
+              <div style="display: flex; gap: 0.5rem; margin-top: 0.65rem;">
+                <a class="btn btn-primary" href={`/studio/article-preview/${p.pageId}/`}>Exact Preview</a>
+                <a class="btn" href={`/studio/editor/${p.pageId}/?kind=publication`}>Edit Website Article</a>
+              </div>
+            </article>
+          ))}
+          {linkedCalendar.map((c) => (
+            <article class="card">
+              <div style="display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+                <span class="badge badge-accent">{c.platform || 'Platform'}</span>
+                <span class="badge">{c.status}</span>
+              </div>
+              <h3 style="margin-top: 0.5rem;">{c.title}</h3>
+              <p class="mono muted" style="font-size: 0.8rem;">
+                Due: {c.dueAt || 'Unscheduled'} &middot; Rev {c.revision ?? 1}
+              </p>
+              <pre style="white-space: pre-wrap; font-family: var(--font-sans); font-size: 0.9rem; background: var(--bg-subtle); padding: 0.85rem; border-radius: 6px; border: 1px solid var(--border);">{c.markdown || '(No content)'}</pre>
+              <a class="btn" style="margin-top: 0.65rem;" href={`/studio/editor/${c.pageId}/?kind=calendar`}>
+                Edit {c.platform} Variant
+              </a>
+            </article>
+          ))}
+        </div>
       </section>
+
+      <details class="card" style="margin-top: 1.25rem;">
+        <summary class="mono" style="cursor: pointer; font-weight: 600;">
+          Engineering Evidence Brief (Source Material)
+          {selectionScore && ` · Story-Selection Score (Internal): ${selectionScore}`}
+        </summary>
+        <pre style="white-space: pre-wrap; font-family: var(--font-sans); background: none; border: none; padding: 0.75rem 0 0; margin: 0;">{story.markdown || 'No Markdown content.'}</pre>
+      </details>
 
       {linkedJournal.length > 0 && (
         <section class="section">
@@ -67,42 +111,6 @@ const linkedMedia = story
           </div>
         </section>
       )}
-
-      <section class="section">
-        <h2>Independent Platform Variants ({linkedCalendar.length + linkedPublications.length})</h2>
-        <div class="grid grid-2">
-          {linkedCalendar.map((c) => (
-            <article class="card">
-              <div style="display: flex; justify-content: space-between; gap: 0.5rem;">
-                <span class="badge badge-accent">{c.platform || 'Platform'}</span>
-                <span class="badge">{c.status}</span>
-              </div>
-              <h3 style="margin-top: 0.5rem;">{c.title}</h3>
-              <p class="mono muted" style="font-size: 0.8rem;">
-                Due: {c.dueAt || 'Unscheduled'} &middot; Rev {c.revision ?? 1}
-              </p>
-              <a class="btn" style="margin-top: 0.5rem;" href={`/studio/editor/${c.pageId}/?kind=calendar`}>
-                Edit {c.platform} Variant
-              </a>
-            </article>
-          ))}
-          {linkedPublications.map((p) => (
-            <article class="card">
-              <div style="display: flex; justify-content: space-between; gap: 0.5rem;">
-                <span class="badge badge-accent">Daily Deploy (Web)</span>
-                <span class="badge">{p.status}</span>
-              </div>
-              <h3 style="margin-top: 0.5rem;">{p.title}</h3>
-              <p class="mono muted" style="font-size: 0.8rem;">
-                Slug: {p.slug || '—'} &middot; Rev {p.revision ?? 1}
-              </p>
-              <a class="btn btn-primary" style="margin-top: 0.5rem;" href={`/studio/editor/${p.pageId}/?kind=publication`}>
-                Edit Website Article
-              </a>
-            </article>
-          ))}
-        </div>
-      </section>
 
       <section class="section">
         <h2>Attached Media ({linkedMedia.length})</h2>

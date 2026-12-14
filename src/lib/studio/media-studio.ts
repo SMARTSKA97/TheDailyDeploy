@@ -1,5 +1,57 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { validateMediaUrl } from '../publishing/contract.mjs';
+
+export interface DiMediaManifestEntry {
+  topic: string;
+  file: string;
+  sha256: string;
+  credit: string;
+  alt: string;
+  state: string;
+  url: string | null;
+  proposedPath: string;
+  localAvailable: boolean;
+}
+
+const DI_ROOT = path.resolve(process.cwd(), '..', 'DeveloperIntelligence');
+const DI_VOICE_MANIFEST = path.join(DI_ROOT, 'editorial-media', 'voice', 'manifest.json');
+
+/**
+ * Reads DeveloperIntelligence/editorial-media/voice/manifest.json in local dev (read-only).
+ * Never assumes remote availability when url is null.
+ */
+export function loadDeveloperIntelligenceMediaManifest(
+  manifestPath = DI_VOICE_MANIFEST,
+  diRoot = DI_ROOT,
+): DiMediaManifestEntry[] {
+  if (import.meta.env?.PROD || !fs.existsSync(manifestPath)) {
+    return [];
+  }
+  try {
+    const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (!Array.isArray(raw)) return [];
+    return raw.map((item: any) => {
+      const rel = String(item.file || '');
+      const resolved = path.resolve(diRoot, rel);
+      const insideVoice = resolved.startsWith(path.join(diRoot, 'editorial-media', 'voice'));
+      return {
+        topic: String(item.topic || ''),
+        file: rel,
+        sha256: String(item.sha256 || ''),
+        credit: String(item.credit || ''),
+        alt: String(item.alt || ''),
+        state: String(item.state || 'Private'),
+        url: typeof item.url === 'string' ? item.url : null,
+        proposedPath: String(item.proposedPath || ''),
+        localAvailable: insideVoice && fs.existsSync(resolved),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
 
 export const MAX_STUDIO_MEDIA_BYTES = 10 * 1024 * 1024;
 
@@ -11,6 +63,21 @@ export const ALLOWED_MEDIA_MIME_TYPES = new Set([
   'image/gif',
   'image/svg+xml',
 ]);
+
+export async function getDiMediaManifestForStudio(devOrigin?: string): Promise<DiMediaManifestEntry[]> {
+  if (import.meta.env?.PROD) return [];
+  const direct = loadDeveloperIntelligenceMediaManifest();
+  if (direct.length > 0) return direct;
+  if (import.meta.env?.DEV && devOrigin && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(devOrigin)) {
+    try {
+      const res = await fetch(`${devOrigin}/__studio/di-media`);
+      if (res.ok) return (await res.json()) as DiMediaManifestEntry[];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 
 /**
  * Verifies raster image magic bytes to prevent spoofed file extensions/MIME types.
