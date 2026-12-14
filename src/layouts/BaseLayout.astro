@@ -1,0 +1,165 @@
+---
+import '../styles/global.css';
+import { isPreviewModeEnabled } from '../lib/content';
+
+interface Props {
+  title: string;
+  description?: string;
+  canonicalPath?: string;
+  ogType?: 'website' | 'article';
+}
+
+const {
+  title,
+  description = 'Developer portfolio, engineering journal, and automated technical publishing by Daily Deploy.',
+  canonicalPath = Astro.url.pathname,
+  ogType = 'website',
+} = Astro.props;
+
+const siteUrl = (Astro.site?.toString() || 'https://thedailydeploy.com').replace(/\/+$/, '');
+const canonicalUrl = `${siteUrl}${canonicalPath.startsWith('/') ? canonicalPath : `/${canonicalPath}`}`;
+const fullTitle = title === 'Daily Deploy' ? 'Daily Deploy — Engineering Portfolio & Journal' : `${title} | Daily Deploy`;
+
+const navItems = [
+  { href: '/', label: 'Home' },
+  { href: '/projects/', label: 'Projects' },
+  { href: '/journal/', label: 'Journal' },
+  { href: '/articles/', label: 'Articles' },
+  { href: '/changelog/', label: 'Changelog' },
+  { href: '/roadmap/', label: 'Roadmap' },
+  { href: '/about/', label: 'About' },
+  ...(isPreviewModeEnabled() ? [{ href: '/preview/', label: 'Preview' }] : []),
+];
+
+const currentPath = Astro.url.pathname;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="alternate" type="application/rss+xml" title="Daily Deploy RSS Feed" href="/rss.xml" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content={ogType} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:site_name" content="Daily Deploy" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+
+    <!-- Zero-flash theme initialization -->
+    <script is:inline>
+      (function () {
+        try {
+          var stored = localStorage.getItem('dd-theme');
+          var theme = stored || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">DD</span>
+          <span>Daily Deploy</span>
+        </a>
+
+        <nav id="primary-nav" class="nav-wrapper" aria-label="Primary">
+          <ul class="nav-links">
+            {navItems.map((item) => {
+              const isCurrent = item.href === '/' ? currentPath === '/' : currentPath.startsWith(item.href);
+              return (
+                <li>
+                  <a href={item.href} aria-current={isCurrent ? 'page' : undefined}>
+                    {item.label}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <div class="header-actions">
+          <button
+            type="button"
+            id="theme-toggle"
+            class="icon-btn"
+            aria-label="Toggle color theme"
+          >
+            Theme
+          </button>
+          <button
+            type="button"
+            id="mobile-menu-toggle"
+            class="icon-btn mobile-menu-btn"
+            aria-expanded="false"
+            aria-controls="primary-nav"
+            aria-label="Toggle navigation menu"
+          >
+            Menu
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <div class="container">
+        <slot />
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>Daily Deploy</strong> &middot; Static-first engineering portfolio &amp; journal.
+        </div>
+        <div class="footer-links">
+          <a href="/rss.xml">RSS</a>
+          <a href="/sitemap.xml">Sitemap</a>
+          <a href="/projects/">Projects</a>
+          <a href="/journal/">Journal</a>
+          <a href="/about/">About</a>
+        </div>
+      </div>
+    </footer>
+
+    <script is:inline>
+      (function () {
+        var toggle = document.getElementById('theme-toggle');
+        if (toggle) {
+          toggle.addEventListener('click', function () {
+            var current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+            var next = current === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            try {
+              localStorage.setItem('dd-theme', next);
+            } catch (e) {}
+          });
+        }
+        var menuBtn = document.getElementById('mobile-menu-toggle');
+        var nav = document.getElementById('primary-nav');
+        if (menuBtn && nav) {
+          menuBtn.addEventListener('click', function () {
+            var expanded = menuBtn.getAttribute('aria-expanded') === 'true';
+            menuBtn.setAttribute('aria-expanded', String(!expanded));
+            nav.classList.toggle('open', !expanded);
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+DAILY DEPLOY ENGINEERING — RESUME
+===================================
+Role: Systems & Full-Stack Software Engineer
+Location: India (IST / Asia/Kolkata)
+Web: https://thedailydeploy.com
+GitHub: https://github.com/thedailydeploy
+Email: hello@thedailydeploy.com
+
+SUMMARY
+-------
+Systems and full-stack engineer focused on static-first web architectures,
+contract-driven automation pipelines, JSON Schema validation, and observable
+edge deployments.
+
+EXPERIENCE
+----------
+Principal Systems & Web Engineer — Daily Deploy Lab (2024 – Present)
+- Architected a contract-driven publishing pipeline separating editorial Notion
+  workflows from static Astro delivery.
+- Enforced zero-trust build gates with Ajv draft-07 schema validation, revision
+  locking, and HTML sanitization.
+
+Senior Full-Stack Engineer — Cloud Platform Engineering (2021 – 2024)
+- Led migration of content-heavy web properties to static edge delivery.
+- Designed observable CI/CD release gates with automated verification.
+
+CORE SKILLS
+-----------
+- Languages: TypeScript, JavaScript (ESM), Node.js, SQL, HTML5, CSS3
+- Web & Edge: Astro, Cloudflare Static Assets, WCAG AA Accessibility
+- Reliability: JSON Schema (Ajv), GitHub Actions CI/CD, Automated Testing

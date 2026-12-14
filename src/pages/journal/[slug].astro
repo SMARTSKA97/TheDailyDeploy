@@ -1,0 +1,51 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { contentProvider } from '../../lib/content';
+
+export function getStaticPaths() {
+  return contentProvider.getJournalEntries().map((entry) => ({
+    params: { slug: entry.slug },
+    props: { entry },
+  }));
+}
+
+const { entry } = Astro.props;
+const dateLabel = new Date(entry.developedAt).toLocaleDateString('en-US', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  timeZone: 'Asia/Kolkata',
+});
+---
+<BaseLayout title={entry.title} description={entry.summary} ogType="article">
+  <nav aria-label="Breadcrumb" class="mono muted" style="margin-bottom: 1rem;">
+    <a href="/journal/">Journal</a> / <span>{entry.title}</span>
+  </nav>
+
+  <article class="prose">
+    <header style="margin-bottom: 1.5rem;">
+      <div class="mono muted" style="margin-bottom: 0.4rem;">
+        {dateLabel} &middot; {entry.readingTimeMinutes} min read
+        {entry.source === 'notion-published' && entry.revision && ` · Revision ${entry.revision}`}
+      </div>
+      <h1>{entry.title}</h1>
+      {entry.tags.length > 0 && (
+        <div class="badge-row">
+          {entry.tags.map((tag) => (
+            <span class="badge">#{tag}</span>
+          ))}
+        </div>
+      )}
+    </header>
+
+    {entry.media.length > 0 && (
+      <figure style="margin: 1.5rem 0;">
+        {entry.media.map((m) => (
+          <img src={m.localPath || m.url} alt={m.alt} loading="lazy" decoding="async" />
+        ))}
+      </figure>
+    )}
+
+    <div set:html={entry.html} />
+  </article>
+</BaseLayout>

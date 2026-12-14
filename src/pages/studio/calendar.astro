@@ -1,0 +1,350 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+// Combine Content Calendar + Daily Deploy Publications into unified calendar items
+const items = [
+  ...snapshot.calendar.map((c) => ({
+    pageId: c.pageId,
+    kind: 'calendar' as const,
+    title: c.title,
+    platform: c.platform || 'Unassigned',
+    status: c.status || 'Draft',
+    dueAt: c.dueAt,
+    revision: c.revision,
+    lastEdited: c.lastEdited,
+    publicApproval: c.publicApproval,
+  })),
+  ...snapshot.publications.map((p) => ({
+    pageId: p.pageId,
+    kind: 'publication' as const,
+    title: p.title,
+    platform: 'Daily Deploy (Web)',
+    status: p.status || 'Draft',
+    dueAt: p.dueAt,
+    revision: p.revision,
+    lastEdited: p.lastEdited,
+    publicApproval: p.publicApproval,
+  })),
+];
+
+const platforms = Array.from(new Set(items.map((i) => i.platform))).sort();
+const statuses = Array.from(new Set(items.map((i) => i.status))).sort();
+
+// Compute 7-day week starting today in Asia/Kolkata
+const nowKolkata = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+const weekDays = Array.from({ length: 7 }, (_, i) => {
+  const d = new Date(nowKolkata);
+  d.setDate(nowKolkata.getDate() + i);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return {
+    dateKey: `${yyyy}-${mm}-${dd}`,
+    label: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
+  };
+});
+
+// Detect same-day platform conflicts
+const dayPlatformCounts = new Map<string, number>();
+for (const item of items) {
+  if (!item.dueAt) continue;
+  const day = item.dueAt.slice(0, 10);
+  const key = `${day}:${item.platform}`;
+  dayPlatformCounts.set(key, (dayPlatformCounts.get(key) || 0) + 1);
+}
+const conflicts = Array.from(dayPlatformCounts.entries()).filter(([, count]) => count > 1);
+---
+<StudioLayout title="Content Calendar" session={session}>
+  <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.75rem;">
+    <div>
+      <h1 style="margin-bottom: 0.25rem;">Content Calendar ({items.length})</h1>
+      <p class="muted" style="margin: 0;">Editorial timezone: <code>Asia/Kolkata</code> (+05:30). Drag cards onto a day in Weekly view or edit inline.</p>
+    </div>
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+      <button type="button" class="filter-pill active" data-cal-view="week">Weekly</button>
+      <button type="button" class="filter-pill" data-cal-view="list">Daily / List</button>
+      <button type="button" id="export-ics-btn" class="btn" style="padding: 0.35rem 0.75rem; font-size: 0.84rem;">Export .ics</button>
+    </div>
+  </div>
+
+  {conflicts.length > 0 && (
+    <div class="card" style="margin-top: 1rem; border-color: #d97706;">
+      <strong class="mono">Scheduling Conflicts Detected ({conflicts.length})</strong>
+      <ul class="muted" style="margin: 0.4rem 0 0; padding-left: 1.25rem; font-size: 0.84rem;">
+        {conflicts.map(([key, count]) => (
+          <li>{key.replace(':', ' — ')}: {count} entries on the same day</li>
+        ))}
+      </ul>
+    </div>
+  )}
+
+  <div class="filter-bar" style="margin-top: 1.25rem;">
+    <input id="cal-search" class="search-input" type="search" placeholder="Search title..." aria-label="Search calendar" />
+    <select id="cal-platform" class="search-input" style="flex: 0 1 180px;" aria-label="Filter platform">
+      <option value="all">All Platforms</option>
+      {platforms.map((p) => <option value={p}>{p}</option>)}
+    </select>
+    <select id="cal-status" class="search-input" style="flex: 0 1 160px;" aria-label="Filter status">
+      <option value="all">All Statuses</option>
+      {statuses.map((s) => <option value={s}>{s}</option>)}
+    </select>
+    <select id="cal-bucket" class="search-input" style="flex: 0 1 160px;" aria-label="Filter schedule state">
+      <option value="all">All Dates</option>
+      <option value="unscheduled">Unscheduled</option>
+      <option value="upcoming">Upcoming</option>
+      <option value="published">Published</option>
+    </select>
+  </div>
+
+  <!-- Bulk Reschedule Bar -->
+  <div class="card" style="margin-bottom: 1.25rem; display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+    <span class="mono" style="font-size: 0.84rem;">Bulk Reschedule Selected:</span>
+    <input id="bulk-date-input" type="datetime-local" class="search-input" style="flex: 0 1 220px;" aria-label="Bulk target date and time" />
+    <button type="button" id="bulk-apply-btn" class="btn btn-primary" style="padding: 0.38rem 0.75rem; font-size: 0.84rem;">
+      Apply to Selected
+    </button>
+    <span id="cal-status-msg" class="mono muted" style="font-size: 0.82rem;"></span>
+  </div>
+
+  <!-- Weekly Drag-and-Drop Grid -->
+  <section id="view-week" aria-label="Weekly Calendar">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem;">
+      {weekDays.map((day) => {
+        const dayItems = items.filter((i) => i.dueAt && i.dueAt.slice(0, 10) === day.dateKey);
+        return (
+          <div class="card cal-dropzone" data-day={day.dateKey} style="min-height: 180px;">
+            <div class="mono" style="font-weight: 600; font-size: 0.84rem; border-bottom: 1px solid var(--border); padding-bottom: 0.4rem; margin-bottom: 0.6rem;">
+              {day.label}
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+              {dayItems.map((item) => (
+                <div
+                  class="card cal-card"
+                  draggable="true"
+                  data-page-id={item.pageId}
+                  data-kind={item.kind}
+                  data-last-edited={item.lastEdited}
+                  data-revision={item.revision ?? ''}
+                  data-search={`${item.title} ${item.platform} ${item.status}`.toLowerCase()}
+                  data-platform={item.platform}
+                  data-status={item.status}
+                  data-bucket={item.status === 'Published' ? 'published' : item.dueAt ? 'upcoming' : 'unscheduled'}
+                  style="padding: 0.6rem; cursor: grab;"
+                >
+                  <div class="mono muted" style="font-size: 0.72rem;">{item.platform} &middot; {item.status}</div>
+                  <a href={`/studio/editor/${item.pageId}/?kind=${item.kind}`} style="font-size: 0.85rem; font-weight: 600; display: block; margin-top: 0.2rem;">
+                    {item.title}
+                  </a>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+
+    <div class="card cal-dropzone" data-day="" style="margin-top: 1rem;">
+      <div class="mono" style="font-weight: 600; font-size: 0.84rem; margin-bottom: 0.6rem;">
+        Unscheduled Backlog ({items.filter((i) => !i.dueAt).length}) — Drag onto a day above to schedule
+      </div>
+      <div class="grid grid-3">
+        {items.filter((i) => !i.dueAt).map((item) => (
+          <div
+            class="card cal-card"
+            draggable="true"
+            data-page-id={item.pageId}
+            data-kind={item.kind}
+            data-last-edited={item.lastEdited}
+            data-revision={item.revision ?? ''}
+            data-search={`${item.title} ${item.platform} ${item.status}`.toLowerCase()}
+            data-platform={item.platform}
+            data-status={item.status}
+            data-bucket="unscheduled"
+            style="padding: 0.6rem; cursor: grab;"
+          >
+            <div class="mono muted" style="font-size: 0.72rem;">{item.platform} &middot; {item.status}</div>
+            <a href={`/studio/editor/${item.pageId}/?kind=${item.kind}`} style="font-size: 0.85rem; font-weight: 600; display: block; margin-top: 0.2rem;">
+              {item.title}
+            </a>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- List / Daily Table View -->
+  <section id="view-list" style="display: none; overflow-x: auto;" class="card" aria-label="Calendar List View">
+    <table class="studio-table">
+      <thead>
+        <tr>
+          <th><input type="checkbox" id="select-all-cal" aria-label="Select all" /></th>
+          <th>Title</th>
+          <th>Platform</th>
+          <th>Status</th>
+          <th>Due (Asia/Kolkata)</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((item) => (
+          <tr
+            class="cal-row"
+            data-search={`${item.title} ${item.platform} ${item.status}`.toLowerCase()}
+            data-platform={item.platform}
+            data-status={item.status}
+            data-bucket={item.status === 'Published' ? 'published' : item.dueAt ? 'upcoming' : 'unscheduled'}
+          >
+            <td>
+              <input
+                type="checkbox"
+                class="cal-select"
+                data-page-id={item.pageId}
+                data-kind={item.kind}
+                data-last-edited={item.lastEdited}
+                data-revision={item.revision ?? ''}
+              />
+            </td>
+            <td><a href={`/studio/editor/${item.pageId}/?kind=${item.kind}`}>{item.title}</a></td>
+            <td class="mono">{item.platform}</td>
+            <td><span class="badge">{item.status}</span></td>
+            <td class="mono">{item.dueAt || 'Unscheduled'}</td>
+            <td><a class="mono" href={`/studio/editor/${item.pageId}/?kind=${item.kind}`}>Edit &rarr;</a></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </section>
+
+  <script is:inline define:vars={{ csrfToken: session.csrfToken || '', serializedItems: JSON.stringify(items) }}>
+    (function () {
+      var viewBtns = document.querySelectorAll('[data-cal-view]');
+      var viewWeek = document.getElementById('view-week');
+      var viewList = document.getElementById('view-list');
+      viewBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var v = btn.getAttribute('data-cal-view');
+          viewBtns.forEach(function (b) { b.classList.toggle('active', b === btn); });
+          if (viewWeek) viewWeek.style.display = v === 'week' ? '' : 'none';
+          if (viewList) viewList.style.display = v === 'list' ? '' : 'none';
+        });
+      });
+
+      var search = document.getElementById('cal-search');
+      var plat = document.getElementById('cal-platform');
+      var stat = document.getElementById('cal-status');
+      var bucket = document.getElementById('cal-bucket');
+      function applyFilters() {
+        var q = (search && search.value || '').trim().toLowerCase();
+        var p = plat ? plat.value : 'all';
+        var s = stat ? stat.value : 'all';
+        var b = bucket ? bucket.value : 'all';
+        document.querySelectorAll('.cal-card, .cal-row').forEach(function (el) {
+          var hay = el.getAttribute('data-search') || '';
+          var ep = el.getAttribute('data-platform') || '';
+          var es = el.getAttribute('data-status') || '';
+          var eb = el.getAttribute('data-bucket') || '';
+          var show = (!q || hay.indexOf(q) !== -1) && (p === 'all' || ep === p) && (s === 'all' || es === s) && (b === 'all' || eb === b);
+          el.style.display = show ? '' : 'none';
+        });
+      }
+      [search, plat, stat, bucket].forEach(function (el) {
+        if (el) el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', applyFilters);
+      });
+
+      var msg = document.getElementById('cal-status-msg');
+      async function reschedule(payloadItems) {
+        if (msg) msg.textContent = 'Syncing schedule to Notion...';
+        var res = await fetch('/api/studio/calendar/reschedule/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+          body: JSON.stringify({ items: payloadItems }),
+        });
+        var data = await res.json();
+        if (res.ok && data.ok) {
+          if (msg) msg.textContent = 'Saved to Notion. Reloading...';
+          window.location.reload();
+        } else {
+          if (msg) msg.textContent = 'Sync error: ' + (data.error || JSON.stringify(data.results));
+        }
+      }
+
+      // Drag and drop on Weekly view
+      var dragged = null;
+      document.querySelectorAll('.cal-card').forEach(function (card) {
+        card.addEventListener('dragstart', function () { dragged = card; });
+      });
+      document.querySelectorAll('.cal-dropzone').forEach(function (zone) {
+        zone.addEventListener('dragover', function (e) { e.preventDefault(); });
+        zone.addEventListener('drop', function (e) {
+          e.preventDefault();
+          if (!dragged) return;
+          var targetDay = zone.getAttribute('data-day');
+          var dueAt = targetDay ? targetDay + 'T09:00:00+05:30' : null;
+          reschedule([{
+            pageId: dragged.getAttribute('data-page-id'),
+            kind: dragged.getAttribute('data-kind'),
+            dueAt: dueAt,
+            expectedLastEdited: dragged.getAttribute('data-last-edited'),
+            expectedRevision: dragged.getAttribute('data-revision') ? Number(dragged.getAttribute('data-revision')) : null,
+          }]);
+        });
+      });
+
+      // Bulk reschedule
+      var selectAll = document.getElementById('select-all-cal');
+      if (selectAll) {
+        selectAll.addEventListener('change', function () {
+          document.querySelectorAll('.cal-select').forEach(function (cb) { cb.checked = selectAll.checked; });
+        });
+      }
+      var bulkBtn = document.getElementById('bulk-apply-btn');
+      if (bulkBtn) {
+        bulkBtn.addEventListener('click', function () {
+          var dateVal = (document.getElementById('bulk-date-input') || {}).value;
+          var selected = Array.from(document.querySelectorAll('.cal-select:checked'));
+          if (!selected.length) {
+            if (msg) msg.textContent = 'Select at least one row in List view.';
+            return;
+          }
+          reschedule(selected.map(function (cb) {
+            return {
+              pageId: cb.getAttribute('data-page-id'),
+              kind: cb.getAttribute('data-kind'),
+              dueAt: dateVal || null,
+              expectedLastEdited: cb.getAttribute('data-last-edited'),
+              expectedRevision: cb.getAttribute('data-revision') ? Number(cb.getAttribute('data-revision')) : null,
+            };
+          }));
+        });
+      }
+
+      // ICS export
+      var icsBtn = document.getElementById('export-ics-btn');
+      if (icsBtn) {
+        icsBtn.addEventListener('click', function () {
+          var list = JSON.parse(serializedItems).filter(function (i) { return Boolean(i.dueAt); });
+          var lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Daily Deploy Studio//EN'];
+          list.forEach(function (i) {
+            var dt = new Date(i.dueAt).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+            lines.push('BEGIN:VEVENT', 'UID:' + i.pageId + '@thedailydeploy.com', 'DTSTART:' + dt, 'SUMMARY:[' + i.platform + '] ' + i.title, 'END:VEVENT');
+          });
+          lines.push('END:VCALENDAR');
+          var blob = new Blob([lines.join('\r\n')], { type: 'text/calendar' });
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'daily-deploy-calendar.ics';
+          a.click();
+        });
+      }
+    })();
+  </script>
+</StudioLayout>

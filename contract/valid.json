@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "id": "dc56e962-ba25-4e8f-9379-1250df668ca3",
+  "revision": 2,
+  "slug": "example-only",
+  "title": "Offline example",
+  "markdown": "An **offline** example.",
+  "developedAt": "2026-01-02T12:00:00+05:30",
+  "media": [],
+  "platform": "Daily Deploy",
+  "status": "Available to Deploy",
+  "publicApproval": true,
+  "approvedRevision": 2,
+  "synthetic": false,
+  "dueAt": "2026-01-04T12:00:00+05:30",
+  "deployedAt": null,
+  "publishedAt": null
+}

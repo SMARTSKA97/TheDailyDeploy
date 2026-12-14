@@ -1,0 +1,125 @@
+---
+import StudioLayout from '../../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../../lib/studio/env';
+import type { StudioSession } from '../../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+const { id } = Astro.params;
+const story = snapshot.stories.find((s) => s.pageId === id || s.stableId === id);
+
+const linkedJournal = story
+  ? snapshot.journal.filter((j) => story.journalIds.includes(j.pageId))
+  : [];
+const linkedCalendar = story
+  ? snapshot.calendar.filter((c) => c.storyIds.includes(story.pageId))
+  : [];
+const calendarIds = new Set(linkedCalendar.map((c) => c.pageId));
+const linkedPublications = snapshot.publications.filter((p) =>
+  p.entryIds.some((eid: string) => calendarIds.has(eid)),
+);
+const linkedMedia = story
+  ? snapshot.media.filter((m) => m.storyIds.includes(story.pageId))
+  : [];
+---
+<StudioLayout title={story ? story.title : 'Story Not Found'} session={session}>
+  <nav class="mono muted" style="margin-bottom: 1rem;">
+    <a href="/studio/stories/">Engineering Stories</a> / <span>{story ? story.title : id}</span>
+  </nav>
+
+  {!story ? (
+    <div class="card"><h1>Story Not Found</h1><p class="muted">No non-synthetic story matched ID <code>{id}</code>.</p></div>
+  ) : (
+    <div>
+      <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.75rem;">
+        <div>
+          <span class="badge">{story.status || 'Draft'}</span>
+          <h1 style="margin-top: 0.4rem; margin-bottom: 0.25rem;">{story.title}</h1>
+          <p class="mono muted" style="font-size: 0.8rem;">Stable ID: {story.stableId || story.pageId} &middot; Rev {story.revision ?? 1}</p>
+        </div>
+        <a class="btn btn-primary" href={`/studio/editor/${story.pageId}/?kind=story`}>Edit Story Narrative</a>
+      </div>
+
+      <section class="card" style="margin-top: 1.25rem;">
+        <h2>Verified Engineering Narrative</h2>
+        <pre style="white-space: pre-wrap; font-family: var(--font-sans); background: none; border: none; padding: 0; margin: 0;">{story.markdown || 'No Markdown content.'}</pre>
+      </section>
+
+      {linkedJournal.length > 0 && (
+        <section class="section">
+          <h2>Source Development Journal ({linkedJournal.length})</h2>
+          <div class="grid grid-2">
+            {linkedJournal.map((j) => (
+              <div class="card">
+                <div style="display: flex; justify-content: space-between;">
+                  <span class="badge">{j.status}</span>
+                  <span class="mono muted">{j.developedAt || '—'}</span>
+                </div>
+                <h3 style="margin-top: 0.4rem;">{j.title}</h3>
+                <a class="mono" href={`/studio/editor/${j.pageId}/?kind=journal`}>Edit Journal Entry &rarr;</a>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section class="section">
+        <h2>Independent Platform Variants ({linkedCalendar.length + linkedPublications.length})</h2>
+        <div class="grid grid-2">
+          {linkedCalendar.map((c) => (
+            <article class="card">
+              <div style="display: flex; justify-content: space-between; gap: 0.5rem;">
+                <span class="badge badge-accent">{c.platform || 'Platform'}</span>
+                <span class="badge">{c.status}</span>
+              </div>
+              <h3 style="margin-top: 0.5rem;">{c.title}</h3>
+              <p class="mono muted" style="font-size: 0.8rem;">
+                Due: {c.dueAt || 'Unscheduled'} &middot; Rev {c.revision ?? 1}
+              </p>
+              <a class="btn" style="margin-top: 0.5rem;" href={`/studio/editor/${c.pageId}/?kind=calendar`}>
+                Edit {c.platform} Variant
+              </a>
+            </article>
+          ))}
+          {linkedPublications.map((p) => (
+            <article class="card">
+              <div style="display: flex; justify-content: space-between; gap: 0.5rem;">
+                <span class="badge badge-accent">Daily Deploy (Web)</span>
+                <span class="badge">{p.status}</span>
+              </div>
+              <h3 style="margin-top: 0.5rem;">{p.title}</h3>
+              <p class="mono muted" style="font-size: 0.8rem;">
+                Slug: {p.slug || '—'} &middot; Rev {p.revision ?? 1}
+              </p>
+              <a class="btn btn-primary" style="margin-top: 0.5rem;" href={`/studio/editor/${p.pageId}/?kind=publication`}>
+                Edit Website Article
+              </a>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section class="section">
+        <h2>Attached Media ({linkedMedia.length})</h2>
+        {linkedMedia.length === 0 ? (
+          <p class="muted">No media attached to this story yet.</p>
+        ) : (
+          <div class="grid grid-3">
+            {linkedMedia.map((m) => (
+              <div class="card">
+                <span class="badge">{m.status}</span>
+                <h3 style="margin-top: 0.4rem;">{m.title}</h3>
+                <p class="muted" style="font-size: 0.85rem;">Alt: {m.alt || 'Missing alt text'}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  )}
+</StudioLayout>

@@ -1,0 +1,31 @@
+---
+import type { TechnicalArticle } from '../lib/content/types';
+
+interface Props {
+  article: TechnicalArticle;
+}
+
+const { article } = Astro.props;
+const dateLabel = new Date(article.publishedAt).toLocaleDateString('en-US', {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'Asia/Kolkata',
+});
+---
+<article
+  class="card article-card"
+  data-search={`${article.title} ${article.description} ${article.tags.join(' ')}`.toLowerCase()}
+  data-tags={article.tags.join(',').toLowerCase()}
+>
+  <div class="mono muted">{dateLabel} &middot; {article.readingTimeMinutes} min read</div>
+  <h3 style="margin-top: 0.4rem;">
+    <a href={`/articles/${article.slug}/`}>{article.title}</a>
+  </h3>
+  <p class="muted" style="margin: 0; font-size: 0.92rem;">{article.description}</p>
+  <div class="badge-row">
+    {article.tags.map((tag) => (
+      <span class="badge">{tag}</span>
+    ))}
+  </div>
+</article>

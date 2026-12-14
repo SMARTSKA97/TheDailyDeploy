@@ -1,0 +1,195 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { isPreviewModeEnabled } from '../../lib/content';
+import { getPrivatePreviewState } from '../../lib/content/preview-provider';
+
+export function getStaticPaths() {
+  // Never emit any preview routes in production builds
+  if (import.meta.env.PROD || process.env.DAILY_DEPLOY_PREVIEW !== 'true') {
+    return [];
+  }
+  const { entries } = getPrivatePreviewState();
+  return [
+    { params: { slug: undefined } },
+    ...entries.map((entry) => ({
+      params: { slug: entry.slug },
+    })),
+  ];
+}
+
+const previewEnabled = isPreviewModeEnabled();
+const { slug } = Astro.params;
+const { entries, diagnostics } = getPrivatePreviewState();
+const entry = slug ? entries.find((e) => e.slug === slug) : undefined;
+---
+<BaseLayout
+  title={entry ? `[PREVIEW] ${entry.title}` : 'Private Notion Preview'}
+  description="Private localhost-only Notion preview and diagnostic dashboard."
+>
+  {!previewEnabled ? (
+    <section>
+      <h1>Preview Disabled</h1>
+      <p class="lead">Private Notion preview is only available on localhost via <code>npm run dev:preview</code>.</p>
+    </section>
+  ) : entry ? (
+    <div>
+      <nav aria-label="Breadcrumb" class="mono muted" style="margin-bottom: 1rem;">
+        <a href="/preview/">Private Preview</a> / <span>{entry.slug}</span>
+      </nav>
+
+      <div class="card" style="margin-bottom: 1.5rem; border-color: var(--accent);">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+          <span class="badge badge-accent">PRIVATE LOCAL PREVIEW — NOT PUBLISHED</span>
+          <span class="mono muted">Status: {entry.status} &middot; Rev {entry.revision ?? '?'}</span>
+        </div>
+        <div class="mono muted" style="margin-top: 0.5rem; font-size: 0.82rem;">
+          Approval: {String(entry.publicApproval)} (Approved Rev: {String(entry.approvedRevision)}) &middot;
+          Due: {entry.dueAt || 'Unscheduled'} &middot;
+          Prod Eligible: {entry.eligibleForProd ? 'YES' : 'NO'}
+        </div>
+        {entry.validationWarnings.length > 0 && (
+          <ul class="muted" style="margin: 0.75rem 0 0; padding-left: 1.25rem; font-size: 0.85rem;">
+            {entry.validationWarnings.map((w) => (
+              <li>{w}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <article class="prose">
+        <header style="margin-bottom: 1.5rem;">
+          <div class="mono muted" style="margin-bottom: 0.4rem;">
+            {new Date(entry.developedAt).toLocaleDateString('en-US', {
+              year: 'numeric',
+              month: 'long',
+              day: 'numeric',
+              timeZone: 'Asia/Kolkata',
+            })} &middot; {entry.readingTimeMinutes} min read
+          </div>
+          <h1>{entry.title}</h1>
+        </header>
+
+        {entry.media.length > 0 && (
+          <figure style="margin: 1.5rem 0;">
+            {entry.media.map((m) => (
+              <img src={m.url} alt={m.alt} loading="lazy" decoding="async" />
+            ))}
+          </figure>
+        )}
+
+        {entry.mediaPlaceholders.length > 0 && (
+          <div class="card" style="margin: 1.25rem 0; border-style: dashed;">
+            <strong class="mono">Media Placeholders (Not Cleared for Production)</strong>
+            <ul class="muted" style="margin: 0.5rem 0 0; padding-left: 1.25rem; font-size: 0.85rem;">
+              {entry.mediaPlaceholders.map((mp) => (
+                <li>
+                  {mp.alt || mp.id} &mdash; Status: <code>{mp.status}</code> ({mp.reason})
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div set:html={entry.html} />
+      </article>
+    </div>
+  ) : (
+    <div>
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+        <div>
+          <span class="badge badge-accent">LOCALHOST PRIVATE PREVIEW</span>
+          <h1 style="margin-top: 0.5rem; margin-bottom: 0.25rem;">Notion Editorial Preview</h1>
+          <p class="lead">Inspect Draft, Needs Review, Future Scheduled, Available to Deploy, and Published Notion rows without altering approvals.</p>
+        </div>
+        <button type="button" id="refresh-notion-btn" class="btn btn-primary">
+          Refresh from Notion
+        </button>
+      </div>
+
+      {diagnostics && diagnostics.notionConnectivity !== 'connected' && (
+        <div class="card" style="margin-top: 1.25rem; border-color: #dc2626;">
+          <strong>Notion Synchronization Error</strong>
+          <p class="muted" style="margin: 0.4rem 0 0;">{diagnostics.error || 'Unable to connect to Notion.'}</p>
+        </div>
+      )}
+
+      {diagnostics && (
+        <section class="section" aria-label="Sync Diagnostics">
+          <div class="stats-grid">
+            <div class="stat-box">
+              <div class="stat-value">{diagnostics.counts.totalRetrieved}</div>
+              <div class="stat-label">Total Retrieved</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">{diagnostics.counts.draft}</div>
+              <div class="stat-label">Drafts</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">{diagnostics.counts.eligibleForProd}</div>
+              <div class="stat-label">Prod Eligible</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">{diagnostics.counts.syntheticHidden}</div>
+              <div class="stat-label">Synthetic Hidden</div>
+            </div>
+          </div>
+          <p class="mono muted">
+            Connectivity: {diagnostics.notionConnectivity} &middot;
+            Source: {diagnostics.credentialSource} &middot;
+            Last Sync: {diagnostics.lastSyncedAt} &middot;
+            Media: {diagnostics.mediaSummary.cleared} cleared / {diagnostics.mediaSummary.inaccessibleOrPrivate} pending
+          </p>
+        </section>
+      )}
+
+      <section class="section">
+        <h2>Preview Entries ({entries.length})</h2>
+        {entries.length === 0 ? (
+          <p class="muted">No non-synthetic Notion records cached yet. Click "Refresh from Notion" or run <code>npm run preview:sync</code>.</p>
+        ) : (
+          <div class="grid grid-2">
+            {entries.map((item) => (
+              <article class="card">
+                <div style="display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+                  <span class="badge">{item.status}</span>
+                  <span class={`badge ${item.eligibleForProd ? 'badge-accent' : ''}`}>
+                    {item.eligibleForProd ? 'Prod Eligible' : 'Draft / Blocked'}
+                  </span>
+                </div>
+                <h3 style="margin-top: 0.5rem;">
+                  <a href={`/preview/${item.slug}/`}>{item.title}</a>
+                </h3>
+                <p class="mono muted" style="font-size: 0.8rem; margin: 0.25rem 0;">
+                  slug: {item.slug} &middot; rev {item.revision ?? '?'} &middot; due: {item.dueAt || 'unset'}
+                </p>
+                {item.validationWarnings.length > 0 && (
+                  <p class="muted" style="font-size: 0.82rem; margin: 0.5rem 0 0;">
+                    Gate blocks: {item.validationWarnings.length} ({item.validationWarnings[0]})
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <script is:inline>
+        (function () {
+          var btn = document.getElementById('refresh-notion-btn');
+          if (!btn) return;
+          btn.addEventListener('click', async function () {
+            btn.disabled = true;
+            btn.textContent = 'Refreshing...';
+            try {
+              await fetch('/__preview/refresh', { method: 'POST' });
+              window.location.reload();
+            } catch (e) {
+              btn.disabled = false;
+              btn.textContent = 'Refresh from Notion';
+            }
+          });
+        })();
+      </script>
+    </div>
+  )}
+</BaseLayout>

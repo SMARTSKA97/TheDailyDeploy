@@ -1,15 +1,37 @@
-<body>
-        <a href="/">Home</a>
-<a href="/about/">About</a>
-<a href="/blog/">Blogs</a>
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ArticleCard from '../components/ArticleCard.astro';
+import JournalCard from '../components/JournalCard.astro';
+import { contentProvider } from '../lib/content';
 
+const articles = contentProvider.getArticles();
+const journal = contentProvider.getJournalEntries().slice(0, 4);
+---
+<BaseLayout title="Blog & Writing" description="Technical articles and daily engineering journal entries.">
+  <h1>Writing &amp; Blog</h1>
+  <p class="lead">Technical articles and daily engineering journal logs.</p>
 
-<h1>My Astro Learning Blog</h1>
-  <p>This is where I will post about my journey learning Astro.</p>
+  <section class="section" aria-labelledby="blog-articles">
+    <div class="section-header">
+      <h2 id="blog-articles">Technical Articles</h2>
+      <a href="/articles/" class="mono">View all &rarr;</a>
+    </div>
+    <div class="grid grid-2">
+      {articles.map((article) => (
+        <ArticleCard article={article} />
+      ))}
+    </div>
+  </section>
 
-  <ul>
-      <li><a href="/posts/post-1/">Post 1</a></li>
-      <li><a href="/posts/post-2/">Post 2</a></li>
-      <li><a href="/posts/post-3/">Post 3</a></li>
-    </ul>
-</body>
+  <section class="section" aria-labelledby="blog-journal">
+    <div class="section-header">
+      <h2 id="blog-journal">Recent Journal Entries</h2>
+      <a href="/journal/" class="mono">View timeline &rarr;</a>
+    </div>
+    <div class="grid grid-2">
+      {journal.map((entry) => (
+        <JournalCard entry={entry} />
+      ))}
+    </div>
+  </section>
+</BaseLayout>

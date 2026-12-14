@@ -1,0 +1,56 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import ArticleCard from '../../components/ArticleCard.astro';
+import { contentProvider } from '../../lib/content';
+
+export function getStaticPaths() {
+  return contentProvider.getArticles().map((article) => ({
+    params: { slug: article.slug },
+    props: { article },
+  }));
+}
+
+const { article } = Astro.props;
+const related = contentProvider.getRelatedArticles(article.slug, 2);
+const dateLabel = new Date(article.publishedAt).toLocaleDateString('en-US', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  timeZone: 'Asia/Kolkata',
+});
+---
+<BaseLayout title={article.title} description={article.description} ogType="article">
+  <nav aria-label="Breadcrumb" class="mono muted" style="margin-bottom: 1rem;">
+    <a href="/articles/">Articles</a> / <span>{article.title}</span>
+  </nav>
+
+  <article class="prose">
+    <header style="margin-bottom: 1.5rem;">
+      <div class="mono muted" style="margin-bottom: 0.4rem;">
+        {dateLabel} &middot; {article.readingTimeMinutes} min read
+      </div>
+      <h1>{article.title}</h1>
+      <p class="lead">{article.description}</p>
+      <div class="badge-row">
+        {article.tags.map((tag) => (
+          <span class="badge">{tag}</span>
+        ))}
+      </div>
+    </header>
+
+    <div set:html={article.html} />
+  </article>
+
+  {related.length > 0 && (
+    <section class="section" aria-labelledby="related-heading">
+      <div class="section-header">
+        <h2 id="related-heading">Related Engineering Articles</h2>
+      </div>
+      <div class="grid grid-2">
+        {related.map((item) => (
+          <ArticleCard article={item} />
+        ))}
+      </div>
+    </section>
+  )}
+</BaseLayout>

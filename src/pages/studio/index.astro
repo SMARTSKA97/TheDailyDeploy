@@ -1,0 +1,147 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+const m = snapshot.metrics;
+---
+<StudioLayout title="Dashboard" session={session}>
+  <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.75rem;">
+    <div>
+      <h1 style="margin-bottom: 0.25rem;">Editorial Dashboard</h1>
+      <p class="mono muted" style="margin: 0; font-size: 0.82rem;">
+        Notion: {snapshot.connected ? 'Connected' : 'Error'} ({snapshot.credentialSource}) &middot;
+        Last sync: {snapshot.lastSyncedAt}
+      </p>
+    </div>
+    <a class="btn" href="/studio/sync/">Sync Diagnostics</a>
+  </div>
+
+  {!snapshot.connected && (
+    <div class="card" style="margin-top: 1.25rem; border-color: #dc2626;">
+      <strong>Notion Synchronization Error</strong>
+      <p class="muted" style="margin: 0.4rem 0 0;">{snapshot.error}</p>
+    </div>
+  )}
+
+  <section class="stats-grid" aria-label="Editorial Metrics">
+    <div class="stat-box">
+      <div class="stat-value">{m.upcoming7Days}</div>
+      <div class="stat-label">Upcoming 7 Days</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{m.draftsNeedingReview}</div>
+      <div class="stat-label">Drafts / Needs Review</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{m.claimsNeedingConfirmation}</div>
+      <div class="stat-label">Claims to Confirm</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{m.approvedContent}</div>
+      <div class="stat-label">Approved Content</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{m.scheduledSocial}</div>
+      <div class="stat-label">Scheduled Social</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{m.websiteCandidates}</div>
+      <div class="stat-label">Available to Deploy</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{m.publishedContent}</div>
+      <div class="stat-label">Published (Notion)</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{m.missingMedia}</div>
+      <div class="stat-label">Missing Media</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{m.estimatedWeeksOfContent}w</div>
+      <div class="stat-label">Est. Backlog Reserve</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{m.failedOperations}</div>
+      <div class="stat-label">Failed Operations</div>
+    </div>
+  </section>
+
+  <div class="grid grid-2" style="margin-top: 1.5rem;">
+    <section class="card">
+      <div class="section-header" style="margin-bottom: 0.75rem;">
+        <h2 style="margin: 0;">Project-Wise Stories</h2>
+        <a href="/studio/stories/" class="mono">All stories ({snapshot.stories.length}) &rarr;</a>
+      </div>
+      {Object.keys(m.projectStoryCounts).length === 0 ? (
+        <p class="muted">No non-synthetic stories loaded.</p>
+      ) : (
+        <table class="studio-table">
+          <thead><tr><th>Project</th><th>Stories</th></tr></thead>
+          <tbody>
+            {Object.entries(m.projectStoryCounts).map(([proj, count]) => (
+              <tr><td>{proj}</td><td class="mono">{count}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+
+    <section class="card">
+      <div class="section-header" style="margin-bottom: 0.75rem;">
+        <h2 style="margin: 0;">Backlog by Platform</h2>
+        <a href="/studio/calendar/" class="mono">Calendar ({snapshot.calendar.length}) &rarr;</a>
+      </div>
+      {Object.keys(m.backlogByPlatform).length === 0 ? (
+        <p class="muted">No unscheduled/pending calendar items.</p>
+      ) : (
+        <table class="studio-table">
+          <thead><tr><th>Platform</th><th>Pending Items</th></tr></thead>
+          <tbody>
+            {Object.entries(m.backlogByPlatform).map(([plat, count]) => (
+              <tr><td>{plat}</td><td class="mono">{count}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  </div>
+
+  <section class="card" style="margin-top: 1.5rem;">
+    <div class="section-header" style="margin-bottom: 0.75rem;">
+      <h2 style="margin: 0;">Website Deployment Candidates</h2>
+      <a href="/studio/publications/" class="mono">Queue ({snapshot.publications.length}) &rarr;</a>
+    </div>
+    <p class="mono muted" style="margin: 0 0 0.75rem;">
+      Manifest Published Entries: {m.manifestPublishedCount} &middot; Notion Publications: {snapshot.publications.length}
+    </p>
+    <table class="studio-table">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Slug</th>
+          <th>Status</th>
+          <th>Rev / Approved</th>
+          <th>Due (Asia/Kolkata)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {snapshot.publications.slice(0, 10).map((pub) => (
+          <tr>
+            <td>{pub.title}</td>
+            <td class="mono">{pub.slug || '—'}</td>
+            <td><span class="badge">{pub.status || '—'}</span></td>
+            <td class="mono">{pub.revision ?? '—'} / {pub.approvedRevision ?? '—'}</td>
+            <td class="mono">{pub.dueAt || 'Unscheduled'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </section>
+</StudioLayout>

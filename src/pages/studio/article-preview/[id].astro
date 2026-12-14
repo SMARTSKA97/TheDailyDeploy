@@ -1,0 +1,122 @@
+---
+import StudioLayout from '../../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../../lib/studio/env';
+import { sanitizeMarkdownToHtml, estimateReadingTimeMinutes } from '../../../lib/publishing/sanitizer.mjs';
+import { validateCandidate } from '../../../lib/publishing/contract.mjs';
+import type { StudioSession } from '../../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+const { id } = Astro.params;
+const pub = snapshot.publications.find((p) => p.pageId === id || p.stableId === id || p.slug === id);
+
+const html = pub ? sanitizeMarkdownToHtml(pub.markdown || '*No Markdown body yet.*') : '';
+const readingTime = pub ? estimateReadingTimeMinutes(pub.markdown || '') : 1;
+const attachedMedia = pub
+  ? snapshot.media.filter((m) => pub.mediaIds.includes(m.pageId))
+  : [];
+const clearedMedia = attachedMedia.filter((m) => m.status === 'Cleared' && m.assetUrl);
+const pendingMedia = attachedMedia.filter((m) => m.status !== 'Cleared' || !m.assetUrl);
+
+const gateCheck = pub
+  ? validateCandidate({
+      version: '1.0.0',
+      id: pub.stableId || pub.pageId,
+      revision: pub.revision ?? 0,
+      slug: pub.slug || '',
+      title: pub.title || '',
+      markdown: pub.markdown || '',
+      developedAt: pub.developedAt || '',
+      media: clearedMedia.map((m) => ({ id: m.stableId || m.pageId, url: m.assetUrl, alt: m.alt || '' })),
+      platform: 'Daily Deploy',
+      status: pub.status,
+      publicApproval: pub.publicApproval,
+      approvedRevision: pub.approvedRevision,
+      synthetic: pub.synthetic,
+      dueAt: pub.dueAt,
+      deployedAt: pub.deployedAt,
+      publishedAt: pub.publishedAt,
+    })
+  : { valid: false, errors: ['Publication not found'] };
+---
+<StudioLayout title={pub ? `Article Preview: ${pub.title}` : 'Article Preview'} session={session}>
+  {!pub ? (
+    <div class="card"><h1>Publication Not Found</h1><p class="muted">No Daily Deploy publication matched <code>{id}</code>.</p></div>
+  ) : (
+    <div>
+      <div class="card" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.25rem;">
+        <div>
+          <span class="badge badge-accent">EXACT ARTICLE PREVIEW ({pub.status || 'Draft'})</span>
+          <span class="mono muted" style="margin-left: 0.5rem; font-size: 0.82rem;">
+            Contract Gate: {gateCheck.valid ? 'ELIGIBLE' : `BLOCKED (${gateCheck.errors.length})`}
+          </span>
+        </div>
+        <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+          <button type="button" class="filter-pill active" data-vp="1040px">Desktop</button>
+          <button type="button" class="filter-pill" data-vp="768px">Tablet</button>
+          <button type="button" class="filter-pill" data-vp="375px">Mobile</button>
+          <a class="btn" href={`/studio/editor/${pub.pageId}/?kind=publication`} style="padding: 0.32rem 0.7rem; font-size: 0.82rem;">Edit Article</a>
+        </div>
+      </div>
+
+      <div id="preview-frame" class="card" style="max-width: 1040px; margin: 0 auto; transition: max-width 0.2s ease;">
+        <article class="prose">
+          <header style="margin-bottom: 1.5rem;">
+            <div class="mono muted" style="margin-bottom: 0.4rem;">
+              {pub.developedAt ? new Date(pub.developedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Kolkata' }) : 'Date unset'} &middot; {readingTime} min read &middot; Rev {pub.revision ?? 1}
+            </div>
+            <h1>{pub.title}</h1>
+          </header>
+
+          {clearedMedia.length > 0 && (
+            <figure style="margin: 1.25rem 0;">
+              {clearedMedia.map((m) => (
+                <img src={m.assetUrl} alt={m.alt} loading="lazy" decoding="async" />
+              ))}
+            </figure>
+          )}
+
+          {pendingMedia.length > 0 && (
+            <div class="card" style="margin: 1rem 0; border-style: dashed;">
+              <strong class="mono">Uncleared Media Placeholders ({pendingMedia.length})</strong>
+              <ul class="muted" style="margin: 0.4rem 0 0; padding-left: 1.25rem; font-size: 0.84rem;">
+                {pendingMedia.map((m) => (
+                  <li>{m.title} ({m.status || 'Private'}) &mdash; Alt: {m.alt || 'Missing'}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div set:html={html} />
+        </article>
+
+        <section class="section" style="border-top: 1px solid var(--border); padding-top: 1rem;">
+          <h2 class="mono" style="font-size: 0.9rem;">SEO &amp; Open Graph Preview</h2>
+          <div class="card" style="background: var(--bg-subtle);">
+            <div class="mono muted" style="font-size: 0.78rem;">https://thedailydeploy.com/journal/{pub.slug || 'draft-slug'}/</div>
+            <div style="font-weight: 700; margin: 0.2rem 0;">{pub.title} | Daily Deploy</div>
+            <div class="muted" style="font-size: 0.85rem;">{(pub.markdown || '').replace(/[#*_`>]/g, '').slice(0, 155)}...</div>
+          </div>
+        </section>
+      </div>
+    </div>
+  )}
+
+  <script is:inline>
+    (function () {
+      var frame = document.getElementById('preview-frame');
+      var btns = document.querySelectorAll('[data-vp]');
+      btns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          btns.forEach(function (b) { b.classList.toggle('active', b === btn); });
+          if (frame) frame.style.maxWidth = btn.getAttribute('data-vp') || '1040px';
+        });
+      });
+    })();
+  </script>
+</StudioLayout>

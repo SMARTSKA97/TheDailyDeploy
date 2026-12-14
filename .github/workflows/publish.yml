@@ -1,0 +1,95 @@
+name: Daily Deploy Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run in dry-run mode without mutating Notion or deploying'
+        required: true
+        type: boolean
+        default: true
+  # Scheduled publishing intentionally disabled until production Notion credentials
+  # and explicit deployment approval are configured:
+  # schedule:
+  #   - cron: '0 2 * * *' # 07:30 Asia/Kolkata
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: daily-deploy-publish
+      cancel-in-progress: false
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync approved due publications from Notion
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_PUBLICATIONS_DB_ID: ${{ secrets.NOTION_PUBLICATIONS_DB_ID }}
+          ALLOWED_MEDIA_HOSTS: ${{ vars.ALLOWED_MEDIA_HOSTS }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            node scripts/publish-sync.mjs --dry-run
+          else
+            node scripts/publish-sync.mjs
+          fi
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build static site
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: npm run build
+
+      - name: Verify static build artifacts
+        run: npm run verify-deploy
+
+      - name: Deploy to Cloudflare Static Assets
+        if: ${{ inputs.dry_run == false && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+
+      - name: Verify live deployment
+        if: ${{ inputs.dry_run == false && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+        run: node scripts/verify-deployment.mjs --url=${{ vars.SITE_URL }}
+
+      - name: Confirm Notion Published status
+        if: ${{ success() && inputs.dry_run == false && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_PUBLICATIONS_DB_ID: ${{ secrets.NOTION_PUBLICATIONS_DB_ID }}
+        run: node scripts/confirm-deployment.mjs
+
+      - name: Mark Notion Deploying rows Failed on error
+        if: ${{ failure() && inputs.dry_run == false }}
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_PUBLICATIONS_DB_ID: ${{ secrets.NOTION_PUBLICATIONS_DB_ID }}
+        run: node scripts/confirm-deployment.mjs --failed
+
+      - name: Persist updated manifest
+        if: ${{ success() && inputs.dry_run == false && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+        run: |
+          git config user.name "daily-deploy-bot"
+          git config user.email "bot@thedailydeploy.com"
+          git add data/publications public/media/publications
+          git diff --cached --quiet || git commit -m "chore(publish): sync manifest and published entries"
+          git push

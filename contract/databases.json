@@ -1,0 +1,134 @@
+{
+  "Projects": {
+    "Name": "title",
+    "Stable ID": "rich_text",
+    "Revision": "number",
+    "Edited": "last_edited_time",
+    "Synthetic": "checkbox",
+    "Repositories": "rich_text",
+    "Status": [
+      "Active",
+      "Paused",
+      "Archived"
+    ]
+  },
+  "Development Journal": {
+    "Name": "title",
+    "Stable ID": "rich_text",
+    "Revision": "number",
+    "Edited": "last_edited_time",
+    "Synthetic": "checkbox",
+    "Project": "@Projects",
+    "Developed": "date",
+    "Notes": "rich_text",
+    "Status": [
+      "Backlog",
+      "Needs Confirmation",
+      "Confirmed"
+    ]
+  },
+  "Engineering Stories": {
+    "Name": "title",
+    "Stable ID": "rich_text",
+    "Revision": "number",
+    "Edited": "last_edited_time",
+    "Synthetic": "checkbox",
+    "Journal": "@Development Journal",
+    "Markdown": "rich_text",
+    "Status": [
+      "Draft",
+      "Needs Review",
+      "Approved",
+      "Archived"
+    ]
+  },
+  "Media Library": {
+    "Name": "title",
+    "Stable ID": "rich_text",
+    "Revision": "number",
+    "Edited": "last_edited_time",
+    "Synthetic": "checkbox",
+    "Story": "@Engineering Stories",
+    "Asset URL": "url",
+    "Alt": "rich_text",
+    "Status": [
+      "Private",
+      "Cleared"
+    ]
+  },
+  "Content Calendar": {
+    "Name": "title",
+    "Stable ID": "rich_text",
+    "Revision": "number",
+    "Edited": "last_edited_time",
+    "Synthetic": "checkbox",
+    "Story": "@Engineering Stories",
+    "Media": "@Media Library",
+    "Platform": [
+      "LinkedIn",
+      "X",
+      "Facebook",
+      "DEV Community",
+      "Hashnode",
+      "Reddit",
+      "Daily Deploy"
+    ],
+    "Status": [
+      "Draft",
+      "Needs Confirmation",
+      "Needs Review",
+      "Scheduled",
+      "Published",
+      "Failed",
+      "Archived"
+    ],
+    "Markdown": "rich_text",
+    "Canonical": "url",
+    "Public Approval": "checkbox",
+    "Approved Revision": "number",
+    "Due": "date",
+    "Published": "date"
+  },
+  "Daily Deploy Publications": {
+    "Name": "title",
+    "Stable ID": "rich_text",
+    "Revision": "number",
+    "Edited": "last_edited_time",
+    "Synthetic": "checkbox",
+    "Entry": "@Content Calendar",
+    "Media": "@Media Library",
+    "Status": [
+      "Draft",
+      "Needs Review",
+      "Available to Deploy",
+      "Deploying",
+      "Published",
+      "Failed",
+      "Archived"
+    ],
+    "Developed": "date",
+    "Deployed": "date",
+    "Markdown": "rich_text",
+    "Slug": "rich_text",
+    "Public Approval": "checkbox",
+    "Approved Revision": "number",
+    "Due": "date",
+    "Published": "date"
+  },
+  "Analytics": {
+    "Name": "title",
+    "Stable ID": "rich_text",
+    "Revision": "number",
+    "Edited": "last_edited_time",
+    "Synthetic": "checkbox",
+    "Entry": "@Content Calendar",
+    "Publication": "@Daily Deploy Publications",
+    "Measured": "date",
+    "Impressions": "number",
+    "Clicks": "number",
+    "Status": [
+      "Pending",
+      "Recorded"
+    ]
+  }
+}

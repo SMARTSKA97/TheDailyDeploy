@@ -1,0 +1,162 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import { splitIntoXThread } from '../../lib/studio/media-studio';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+const platformFilter = Astro.url.searchParams.get('platform') || 'all';
+const socialItems = snapshot.calendar.filter(
+  (c) => c.status !== 'Archived' && (platformFilter === 'all' || c.platform === platformFilter),
+);
+
+const platformUrls: Record<string, string> = {
+  LinkedIn: 'https://www.linkedin.com/feed/',
+  X: 'https://x.com/compose/post',
+  Facebook: 'https://www.facebook.com/',
+  'DEV Community': 'https://dev.to/new',
+  Hashnode: 'https://hashnode.com/create/story',
+  Reddit: 'https://www.reddit.com/submit',
+};
+---
+<StudioLayout title="Publishing Assistant" session={session}>
+  <h1>Platform Publishing Assistant</h1>
+  <p class="lead">One-click copy, X thread splitting, media review, and manual scheduling confirmation (copying never marks a post scheduled).</p>
+
+  <div class="filter-bar">
+    {['all', 'LinkedIn', 'X', 'Facebook', 'DEV Community', 'Hashnode', 'Reddit'].map((p) => (
+      <a
+        href={p === 'all' ? '/studio/assistant/' : `/studio/assistant/?platform=${encodeURIComponent(p)}`}
+        class={`filter-pill ${platformFilter === p ? 'active' : ''}`}
+      >
+        {p === 'all' ? 'All Platforms' : p}
+      </a>
+    ))}
+  </div>
+
+  <div class="grid" style="gap: 1.25rem;">
+    {socialItems.map((item) => {
+      const threadChunks = item.platform === 'X' ? splitIntoXThread(item.markdown || '') : [];
+      const openUrl = item.platform ? platformUrls[item.platform] : null;
+      const attachedMedia = snapshot.media.filter((m) => item.mediaIds.includes(m.pageId));
+      return (
+        <article class="card assistant-card" data-page-id={item.pageId} data-last-edited={item.lastEdited}>
+          <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem;">
+            <div>
+              <span class="badge badge-accent">{item.platform || 'Platform'}</span>
+              <span class="badge">{item.status || 'Draft'}</span>
+              <span class="mono muted" style="font-size: 0.8rem; margin-left: 0.4rem;">
+                Due: {item.dueAt || 'Unscheduled'}
+              </span>
+            </div>
+            <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+              <button type="button" class="btn copy-post-btn" data-text={item.markdown || ''} style="padding: 0.32rem 0.65rem; font-size: 0.82rem;">
+                Copy Post
+              </button>
+              {openUrl && (
+                <a class="btn" href={openUrl} target="_blank" rel="noopener noreferrer" style="padding: 0.32rem 0.65rem; font-size: 0.82rem;">
+                  Open {item.platform}
+                </a>
+              )}
+              <a class="btn" href={`/studio/editor/${item.pageId}/?kind=calendar`} style="padding: 0.32rem 0.65rem; font-size: 0.82rem;">
+                Edit
+              </a>
+            </div>
+          </div>
+
+          <h2 style="margin: 0.6rem 0 0.4rem; font-size: 1.15rem;">{item.title}</h2>
+
+          <div class="card" style="background: var(--bg-subtle); margin-top: 0.5rem;">
+            <div class="mono muted" style="font-size: 0.72rem; margin-bottom: 0.35rem;">
+              APPROXIMATE {String(item.platform || 'PLATFORM').toUpperCase()} PREVIEW &middot; {(item.markdown || '').length} chars
+            </div>
+            <pre style="white-space: pre-wrap; font-family: var(--font-sans); margin: 0; font-size: 0.9rem;">{item.markdown || '(No content)'}</pre>
+          </div>
+
+          {threadChunks.length > 1 && (
+            <div style="margin-top: 0.75rem;">
+              <div class="mono muted" style="font-size: 0.78rem; margin-bottom: 0.35rem;">X Thread ({threadChunks.length} posts)</div>
+              <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                {threadChunks.map((chunk) => (
+                  <div class="card" style="padding: 0.5rem 0.75rem; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+                    <span style="font-size: 0.84rem;">{chunk}</span>
+                    <button type="button" class="btn copy-post-btn" data-text={chunk} style="padding: 0.25rem 0.5rem; font-size: 0.76rem;">Copy</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {attachedMedia.length > 0 && (
+            <div class="badge-row">
+              {attachedMedia.map((m) => (
+                <span class="badge">Media: {m.title} ({m.status})</span>
+              ))}
+            </div>
+          )}
+
+          <div style="display: flex; gap: 0.5rem; align-items: center; margin-top: 0.85rem; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary mark-scheduled-btn" style="padding: 0.35rem 0.7rem; font-size: 0.82rem;">
+              Confirm Manually Scheduled
+            </button>
+            <button type="button" class="btn mark-published-btn" style="padding: 0.35rem 0.7rem; font-size: 0.82rem;">
+              Mark Published
+            </button>
+            <span class="mono muted card-msg" style="font-size: 0.8rem;"></span>
+          </div>
+        </article>
+      );
+    })}
+  </div>
+
+  <script is:inline define:vars={{ csrfToken: session.csrfToken || '' }}>
+    (function () {
+      document.querySelectorAll('.copy-post-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var text = btn.getAttribute('data-text') || '';
+          try {
+            await navigator.clipboard.writeText(text);
+            var orig = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(function () { btn.textContent = orig; }, 1500);
+          } catch (e) {}
+        });
+      });
+
+      async function setStatus(card, newStatus) {
+        var msg = card.querySelector('.card-msg');
+        if (msg) msg.textContent = 'Updating Notion...';
+        var res = await fetch('/api/studio/pages/update/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+          body: JSON.stringify({
+            pageId: card.getAttribute('data-page-id'),
+            kind: 'calendar',
+            expectedLastEdited: card.getAttribute('data-last-edited'),
+            status: newStatus,
+          }),
+        });
+        var data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (msg) msg.textContent = data.error || 'Update failed';
+          return;
+        }
+        if (data.page) card.setAttribute('data-last-edited', data.page.lastEdited);
+        if (msg) msg.textContent = 'Confirmed: ' + newStatus;
+      }
+
+      document.querySelectorAll('.assistant-card').forEach(function (card) {
+        var schedBtn = card.querySelector('.mark-scheduled-btn');
+        var pubBtn = card.querySelector('.mark-published-btn');
+        if (schedBtn) schedBtn.addEventListener('click', function () { setStatus(card, 'Scheduled'); });
+        if (pubBtn) pubBtn.addEventListener('click', function () { setStatus(card, 'Published'); });
+      });
+    })();
+  </script>
+</StudioLayout>

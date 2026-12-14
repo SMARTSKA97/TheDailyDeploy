@@ -1,0 +1,83 @@
+---
+import '../../styles/global.css';
+import { authenticateStudioRequest, isLocalhostRequest } from '../../lib/studio/auth';
+import { getRuntimeEnv } from '../../lib/studio/env';
+
+export const prerender = false;
+
+const runtimeEnv = await getRuntimeEnv();
+const session = await authenticateStudioRequest(Astro.request, runtimeEnv);
+if (session.authenticated) {
+  return Astro.redirect('/studio/');
+}
+
+const isProd = import.meta.env.PROD || runtimeEnv.NODE_ENV === 'production';
+const localDevEnabled =
+  !isProd &&
+  isLocalhostRequest(Astro.request) &&
+  (import.meta.env.DEV || runtimeEnv.STUDIO_LOCAL_DEV === 'true' || runtimeEnv.DAILY_DEPLOY_PREVIEW === 'true');
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Sign In | Daily Deploy Studio</title>
+  </head>
+  <body>
+    <main class="container" style="max-width: 520px; padding-top: 5rem;">
+      <div class="card">
+        <span class="badge badge-accent">PRIVATE STUDIO</span>
+        <h1 style="margin-top: 0.75rem;">Daily Deploy Studio</h1>
+        <p class="muted">
+          Single-administrator editorial studio. Protected by Cloudflare Access in production and localhost-only signed sessions in development.
+        </p>
+
+        {localDevEnabled ? (
+          <div style="margin-top: 1.25rem;">
+            <p class="mono muted" style="font-size: 0.82rem;">
+              Localhost development mode detected ({Astro.url.hostname}).
+            </p>
+            <button type="button" id="local-login-btn" class="btn btn-primary" style="width: 100%; justify-content: center;">
+              Sign In as Local Studio Admin
+            </button>
+            <p id="login-error" class="muted" style="color: #dc2626; margin-top: 0.5rem; display: none;"></p>
+          </div>
+        ) : (
+          <div style="margin-top: 1.25rem;">
+            <p class="muted" style="font-size: 0.9rem;">
+              Access requires a valid Cloudflare Access session (`Cf-Access-Jwt-Assertion`).
+              {session.reason && ` (${session.reason})`}
+            </p>
+            <a class="btn" href="/">Return to Public Site</a>
+          </div>
+        )}
+      </div>
+    </main>
+
+    {localDevEnabled && (
+      <script is:inline>
+        (function () {
+          var btn = document.getElementById('local-login-btn');
+          var err = document.getElementById('login-error');
+          if (!btn) return;
+          btn.addEventListener('click', async function () {
+            btn.disabled = true;
+            try {
+              var res = await fetch('/api/studio/auth/local-login/', { method: 'POST' });
+              if (!res.ok) throw new Error('Login failed (' + res.status + ')');
+              window.location.href = '/studio/';
+            } catch (e) {
+              btn.disabled = false;
+              if (err) {
+                err.textContent = e.message || 'Sign in failed';
+                err.style.display = 'block';
+              }
+            }
+          });
+        })();
+      </script>
+    )}
+  </body>
+</html>

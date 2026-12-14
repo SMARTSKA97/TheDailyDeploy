@@ -1,0 +1,140 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+// Count references to each media item across Calendar and Publications
+const refCounts = new Map<string, number>();
+for (const c of snapshot.calendar) {
+  for (const mid of c.mediaIds || []) refCounts.set(mid, (refCounts.get(mid) || 0) + 1);
+}
+for (const p of snapshot.publications) {
+  for (const mid of p.mediaIds || []) refCounts.set(mid, (refCounts.get(mid) || 0) + 1);
+}
+---
+<StudioLayout title="Media Studio" session={session}>
+  <h1>Media Studio ({snapshot.media.length})</h1>
+  <p class="lead">Private media library with magic-byte validation, SVG sanitization, SHA-256 deduplication, and independent public clearance.</p>
+
+  <section class="card" style="margin-bottom: 1.5rem;">
+    <h2>Upload Private Asset</h2>
+    <form id="media-upload-form" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+      <input id="media-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/svg+xml" required />
+      <button type="submit" class="btn btn-primary">Validate &amp; Upload</button>
+      <span id="upload-status" class="mono muted" style="font-size: 0.84rem;"></span>
+    </form>
+    <div id="upload-preview" style="margin-top: 0.75rem; display: none;"></div>
+  </section>
+
+  <div class="card" style="overflow-x: auto;">
+    <table class="studio-table">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Refs</th>
+          <th>Alt Text</th>
+          <th>Public HTTPS Asset URL</th>
+          <th>Clearance</th>
+          <th>Save</th>
+        </tr>
+      </thead>
+      <tbody>
+        {snapshot.media.map((m) => (
+          <tr class="media-row" data-page-id={m.pageId} data-last-edited={m.lastEdited}>
+            <td>
+              <strong>{m.title}</strong>
+              <div class="mono muted" style="font-size: 0.74rem;">{m.stableId || m.pageId}</div>
+            </td>
+            <td class="mono">{refCounts.get(m.pageId) || 0}</td>
+            <td>
+              <input type="text" class="search-input m-alt" value={m.alt || ''} placeholder="Required alt text..." style="min-width: 180px;" />
+            </td>
+            <td>
+              <input type="url" class="search-input m-url" value={m.assetUrl || ''} placeholder="https://cdn.example.com/..." style="min-width: 220px;" />
+            </td>
+            <td>
+              <select class="search-input m-status">
+                <option value="Private" selected={m.status !== 'Cleared'}>Private</option>
+                <option value="Cleared" selected={m.status === 'Cleared'}>Cleared</option>
+              </select>
+            </td>
+            <td>
+              <button type="button" class="btn m-save-btn" style="padding: 0.35rem 0.65rem; font-size: 0.82rem;">Save</button>
+              <span class="mono muted m-msg" style="font-size: 0.75rem; display: block;"></span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <script is:inline define:vars={{ csrfToken: session.csrfToken || '' }}>
+    (function () {
+      var upForm = document.getElementById('media-upload-form');
+      var fileInput = document.getElementById('media-file-input');
+      var upStatus = document.getElementById('upload-status');
+      var upPreview = document.getElementById('upload-preview');
+
+      if (upForm) {
+        upForm.addEventListener('submit', async function (e) {
+          e.preventDefault();
+          if (!fileInput || !fileInput.files || !fileInput.files[0]) return;
+          var fd = new FormData();
+          fd.append('file', fileInput.files[0]);
+          if (upStatus) upStatus.textContent = 'Validating & uploading...';
+          var res = await fetch('/api/studio/media/upload/', {
+            method: 'POST',
+            headers: { 'X-Studio-CSRF': csrfToken },
+            body: fd,
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok) {
+            if (upStatus) upStatus.textContent = 'Error: ' + (data.error || res.status);
+            return;
+          }
+          if (upStatus) upStatus.textContent = (data.deduplicated ? 'Deduplicated: ' : 'Uploaded: ') + data.fileId;
+          if (upPreview) {
+            upPreview.style.display = 'block';
+            upPreview.innerHTML = '<img src="' + data.privateUrl + '" alt="Uploaded preview" style="max-height: 160px; border-radius: 6px; border: 1px solid var(--border);" />';
+          }
+        });
+      }
+
+      document.querySelectorAll('.media-row').forEach(function (row) {
+        var btn = row.querySelector('.m-save-btn');
+        var msg = row.querySelector('.m-msg');
+        if (!btn) return;
+        btn.addEventListener('click', async function () {
+          if (msg) msg.textContent = 'Saving...';
+          var payload = {
+            pageId: row.getAttribute('data-page-id'),
+            kind: 'media',
+            expectedLastEdited: row.getAttribute('data-last-edited'),
+            alt: row.querySelector('.m-alt').value,
+            assetUrl: row.querySelector('.m-url').value || null,
+            status: row.querySelector('.m-status').value,
+          };
+          var res = await fetch('/api/studio/pages/update/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+            body: JSON.stringify(payload),
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok) {
+            if (msg) msg.textContent = data.error || 'Error';
+            return;
+          }
+          if (data.page) row.setAttribute('data-last-edited', data.page.lastEdited);
+          if (msg) msg.textContent = 'Saved';
+        });
+      });
+    })();
+  </script>
+</StudioLayout>

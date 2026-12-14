@@ -1,0 +1,46 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+---
+<StudioLayout title="Synchronization Status" session={session}>
+  <h1>Synchronization Status</h1>
+  <p class="lead">Live Notion connectivity and 7-database discovery diagnostics.</p>
+
+  <div class="card" style="margin-bottom: 1.5rem;">
+    <p class="mono" style="margin: 0;">
+      Connectivity: <strong>{snapshot.connected ? 'connected' : 'error'}</strong> &middot;
+      Credential Source: <strong>{snapshot.credentialSource}</strong> &middot;
+      Last Sync: <strong>{snapshot.lastSyncedAt}</strong>
+    </p>
+    {snapshot.error && (
+      <p style="color: #dc2626; margin: 0.5rem 0 0;">Error: {snapshot.error}</p>
+    )}
+  </div>
+
+  <div class="card">
+    <h2>Discovered Notion Databases</h2>
+    <table class="studio-table">
+      <thead><tr><th>Database</th><th>Status</th></tr></thead>
+      <tbody>
+        {['Projects', 'Development Journal', 'Engineering Stories', 'Content Calendar', 'Daily Deploy Publications', 'Media Library', 'Analytics'].map((name) => (
+          <tr>
+            <td>{name}</td>
+            <td>
+              <span class={`badge ${(snapshot.databases as any)[name] ? 'badge-accent' : ''}`}>
+                {(snapshot.databases as any)[name] ? 'Resolved' : 'Not Found'}
+              </span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</StudioLayout>

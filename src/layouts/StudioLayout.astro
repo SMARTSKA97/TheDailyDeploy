@@ -1,0 +1,297 @@
+---
+import '../styles/global.css';
+import type { StudioSession } from '../lib/studio/auth';
+
+interface Props {
+  title: string;
+  session: StudioSession;
+}
+
+const { title, session } = Astro.props;
+const currentPath = Astro.url.pathname;
+
+const navGroups = [
+  {
+    label: 'Editorial',
+    items: [
+      { href: '/studio/', label: 'Dashboard' },
+      { href: '/studio/review/', label: 'Weekly Review' },
+      { href: '/studio/calendar/', label: 'Content Calendar' },
+      { href: '/studio/assistant/', label: 'Publishing Assistant' },
+      { href: '/studio/stories/', label: 'Engineering Stories' },
+      { href: '/studio/backlog/', label: 'Historical Backlog' },
+      { href: '/studio/journal/', label: 'Development Journal' },
+      { href: '/studio/projects/', label: 'Projects' },
+    ],
+  },
+  {
+    label: 'Publishing & Assets',
+    items: [
+      { href: '/studio/publications/', label: 'Website Queue' },
+      { href: '/studio/media/', label: 'Media Library' },
+      { href: '/studio/analytics/', label: 'Analytics' },
+    ],
+  },
+  {
+    label: 'Operations',
+    items: [
+      { href: '/studio/sync/', label: 'Sync Status' },
+      { href: '/studio/settings/', label: 'Settings' },
+    ],
+  },
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title} | Daily Deploy Studio</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script is:inline>
+      (function () {
+        try {
+          var stored = localStorage.getItem('dd-theme');
+          var theme = stored || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      .studio-shell {
+        display: grid;
+        grid-template-columns: 240px 1fr;
+        min-height: 100vh;
+      }
+      .studio-sidebar {
+        border-right: 1px solid var(--border);
+        background: var(--bg-subtle);
+        padding: 1.25rem 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.25rem;
+      }
+      .studio-nav-group-label {
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--text-muted);
+        margin-bottom: 0.4rem;
+        padding: 0 0.5rem;
+      }
+      .studio-nav-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+      }
+      .studio-nav-list a {
+        display: block;
+        padding: 0.42rem 0.6rem;
+        border-radius: 6px;
+        color: var(--text-muted);
+        font-size: 0.9rem;
+        font-weight: 500;
+      }
+      .studio-nav-list a:hover {
+        background: var(--bg);
+        color: var(--text);
+        text-decoration: none;
+      }
+      .studio-nav-list a[aria-current='page'] {
+        background: var(--accent-soft);
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+      .studio-main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .studio-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.85rem 1.5rem;
+        border-bottom: 1px solid var(--border);
+        background: var(--bg);
+        flex-wrap: wrap;
+      }
+      .studio-content {
+        padding: 1.75rem 1.5rem 3rem;
+        max-width: 1200px;
+        width: 100%;
+      }
+      .studio-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      .studio-table th,
+      .studio-table td {
+        text-align: left;
+        padding: 0.6rem 0.75rem;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+      .studio-table th {
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+      .studio-mobile-toggle {
+        display: none;
+      }
+      @media (max-width: 860px) {
+        .studio-shell {
+          grid-template-columns: 1fr;
+        }
+        .studio-sidebar {
+          display: none;
+        }
+        .studio-sidebar.open {
+          display: flex;
+          border-right: none;
+          border-bottom: 1px solid var(--border);
+        }
+        .studio-mobile-toggle {
+          display: inline-flex;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#studio-main">Skip to Studio content</a>
+    <div class="studio-shell">
+      <aside id="studio-sidebar" class="studio-sidebar" aria-label="Studio Navigation">
+        <div>
+          <a class="brand" href="/studio/">
+            <span class="brand-mark" aria-hidden="true">DS</span>
+            <span>Daily Deploy Studio</span>
+          </a>
+          <p class="mono muted" style="font-size: 0.75rem; margin: 0.35rem 0 0;">
+            {session.email} ({session.provider})
+          </p>
+        </div>
+
+        {navGroups.map((group) => (
+          <div>
+            <div class="studio-nav-group-label">{group.label}</div>
+            <ul class="studio-nav-list">
+              {group.items.map((item) => {
+                const active =
+                  item.href === '/studio/' ? currentPath === '/studio/' : currentPath.startsWith(item.href);
+                return (
+                  <li>
+                    <a href={item.href} aria-current={active ? 'page' : undefined}>
+                      {item.label}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+
+        <div style="margin-top: auto; padding-top: 1rem; border-top: 1px solid var(--border);">
+          <a href="/" class="mono" style="font-size: 0.82rem;">&larr; Public Site</a>
+        </div>
+      </aside>
+
+      <div class="studio-main">
+        <header class="studio-topbar">
+          <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <button
+              type="button"
+              id="studio-menu-btn"
+              class="icon-btn studio-mobile-toggle"
+              aria-expanded="false"
+              aria-controls="studio-sidebar"
+            >
+              Menu
+            </button>
+            <span class="badge badge-accent">PRIVATE STUDIO (PHASE A)</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+            <button type="button" id="studio-refresh-btn" class="btn btn-primary" style="padding: 0.38rem 0.75rem; font-size: 0.84rem;">
+              Refresh from Notion
+            </button>
+            <button type="button" id="studio-theme-btn" class="icon-btn">Theme</button>
+            <button type="button" id="studio-logout-btn" class="icon-btn">Sign Out</button>
+          </div>
+        </header>
+
+        <main id="studio-main" class="studio-content">
+          <slot />
+        </main>
+      </div>
+    </div>
+
+    <script is:inline define:vars={{ csrfToken: session.csrfToken || '' }}>
+      (function () {
+        var menuBtn = document.getElementById('studio-menu-btn');
+        var sidebar = document.getElementById('studio-sidebar');
+        if (menuBtn && sidebar) {
+          menuBtn.addEventListener('click', function () {
+            var expanded = menuBtn.getAttribute('aria-expanded') === 'true';
+            menuBtn.setAttribute('aria-expanded', String(!expanded));
+            sidebar.classList.toggle('open', !expanded);
+          });
+        }
+
+        var themeBtn = document.getElementById('studio-theme-btn');
+        if (themeBtn) {
+          themeBtn.addEventListener('click', function () {
+            var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+            var next = cur === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            try { localStorage.setItem('dd-theme', next); } catch (e) {}
+          });
+        }
+
+        var refreshBtn = document.getElementById('studio-refresh-btn');
+        if (refreshBtn) {
+          refreshBtn.addEventListener('click', async function () {
+            refreshBtn.disabled = true;
+            refreshBtn.textContent = 'Refreshing...';
+            try {
+              await fetch('/api/studio/refresh/', {
+                method: 'POST',
+                headers: { 'X-Studio-CSRF': csrfToken },
+              });
+              window.location.reload();
+            } catch (e) {
+              refreshBtn.disabled = false;
+              refreshBtn.textContent = 'Refresh from Notion';
+            }
+          });
+        }
+
+        var logoutBtn = document.getElementById('studio-logout-btn');
+        if (logoutBtn) {
+          logoutBtn.addEventListener('click', async function () {
+            await fetch('/api/studio/auth/logout/', { method: 'POST' });
+            window.location.href = '/studio/login/';
+          });
+        }
+
+        // Keyboard shortcut: '/' focuses the first search input on Studio pages
+        document.addEventListener('keydown', function (e) {
+          if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) {
+            var search = document.querySelector('.search-input[type="search"]');
+            if (search) {
+              e.preventDefault();
+              search.focus();
+            }
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

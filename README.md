@@ -1,43 +1,31 @@
-# Astro Starter Kit: Minimal
+# Daily Deploy
 
-```sh
-npm create astro@latest -- --template minimal
-```
+Public developer portfolio, engineering journal, and automated publishing frontend for **Daily Deploy**. Built with **Astro 6** (`output: 'static'`) for Cloudflare Static Assets and integrated with the Developer Intelligence **Integration Contract v1.0.0**.
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+## Features
+- **Portfolio & Architecture**: Homepage, featured projects, project directory with search & technology filters, system architecture breakdowns, and public roadmaps (`/projects/`, `/roadmap/`).
+- **Engineering Journal & Articles**: Chronological journal timeline, GitHub-style development activity heatmap, technical articles with reading time & related articles, and changelog (`/journal/`, `/articles/`, `/changelog/`).
+- **About & Feeds**: Experience, skills, static resume download (`/resume.txt`), `/rss.xml`, `/sitemap.xml`, Open Graph metadata, and Light/Dark theme toggle.
+- **Contract v1.0.0 Publishing Pipeline**: Ajv draft-07 schema validation, cross-field & UTC clock gates, HTML/Markdown sanitization, durable media mirroring, and persistent incremental manifests (`data/publications/`).
 
-## 🚀 Project Structure
+## Commands
+| Command | Purpose |
+| :--- | :--- |
+| `npm run dev` | Start local Astro dev server (`http://127.0.0.1:4321/`) |
+| `npm run dev:preview` | Start localhost private Notion preview (`/preview/`) with live refresh |
+| `npm run preview:sync` | Refresh `.preview-cache/` from Notion and print diagnostics |
+| `npm run build` | Build static site to `./dist/` (excludes preview routes & drafts) |
+| `npm test` | Run automated `node:test` suite |
+| `npm run sync:fixtures` | Dry-run publishing pipeline with offline mock fixtures |
+| `npm run sync:dry` | Dry-run publishing pipeline (Notion if configured, else fixtures) |
+| `npm run verify-deploy` | Verify `./dist/` routes, preview exclusion, and scan for secret leaks |
 
-Inside of your Astro project, you'll see the following folders and files:
-
-```text
-/
-├── public/
-├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
-```
-
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
-
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
-
-Any static assets, like images, can be placed in the `public/` directory.
-
-## 🧞 Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
-
-## 👀 Want to learn more?
-
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+## Documentation
+- [RUNBOOK.md](./RUNBOOK.md) — Local preview, Notion sync, and operational commands
+- [AGENTS.md](./AGENTS.md) — Agent rules and architecture overview
+- [INTEGRATION_CONTRACT.md](./INTEGRATION_CONTRACT.md) — Shared v1.0.0 publication contract
+- [PLANS.md](./PLANS.md) / [PROGRESS.md](./PROGRESS.md) — Implementation plan and status
+- [DECISIONS.md](./DECISIONS.md) — Architectural decision records
+- [SECURITY.md](./SECURITY.md) — Security controls and threat model
+- [TEST_REPORT.md](./TEST_REPORT.md) — Verified test and build results
+- [HANDOVER.md](./HANDOVER.md) / [BLOCKERS.md](./BLOCKERS.md) — Deployment requirements and open blockers

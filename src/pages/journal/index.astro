@@ -1,0 +1,51 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import ActivityHeatmap from '../../components/ActivityHeatmap.astro';
+import JournalCard from '../../components/JournalCard.astro';
+import { contentProvider } from '../../lib/content';
+
+const entries = contentProvider.getJournalEntries();
+const heatmap = contentProvider.getActivityHeatmap(84);
+---
+<BaseLayout title="Engineering Journal" description="Chronological daily engineering journal and Notion-synced deployment logs.">
+  <h1>Daily Engineering Journal</h1>
+  <p class="lead">Chronological log of engineering milestones, contract-validated publications, and architecture notes.</p>
+
+  <div style="margin: 1.5rem 0 2rem;">
+    <ActivityHeatmap days={heatmap} />
+  </div>
+
+  <div class="filter-bar">
+    <input
+      id="journal-search"
+      class="search-input"
+      type="search"
+      placeholder="Filter journal entries..."
+      aria-label="Filter journal entries"
+    />
+  </div>
+
+  <div class="timeline" id="journal-timeline">
+    {entries.map((entry) => (
+      <div class="timeline-item">
+        <JournalCard entry={entry} />
+      </div>
+    ))}
+  </div>
+
+  <script is:inline>
+    (function () {
+      var input = document.getElementById('journal-search');
+      var items = document.querySelectorAll('.timeline-item');
+      if (!input) return;
+      input.addEventListener('input', function () {
+        var q = input.value.trim().toLowerCase();
+        items.forEach(function (item) {
+          var card = item.querySelector('.journal-card');
+          var hay = (card && card.getAttribute('data-search')) || '';
+          item.style.display = !q || hay.indexOf(q) !== -1 ? '' : 'none';
+        });
+      });
+    })();
+  </script>
+</BaseLayout>

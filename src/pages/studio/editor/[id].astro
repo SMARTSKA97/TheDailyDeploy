@@ -1,0 +1,259 @@
+---
+import StudioLayout from '../../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../../lib/studio/env';
+import type { StudioSession } from '../../../lib/studio/auth';
+import type { EditableKind } from '../../../lib/studio/notion-writer';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+const { id } = Astro.params;
+const kindParam = (Astro.url.searchParams.get('kind') || 'calendar') as EditableKind;
+
+const listByKind: Record<EditableKind, any[]> = {
+  calendar: snapshot.calendar,
+  publication: snapshot.publications,
+  story: snapshot.stories,
+  journal: snapshot.journal,
+};
+
+const list = listByKind[kindParam] || [];
+const idx = list.findIndex((r) => r.pageId === id || r.stableId === id);
+const record = idx >= 0 ? list[idx] : null;
+const prevRecord = idx > 0 ? list[idx - 1] : null;
+const nextRecord = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
+
+const statusOptionsByKind: Record<EditableKind, string[]> = {
+  calendar: ['Draft', 'Needs Confirmation', 'Needs Review', 'Scheduled', 'Published', 'Failed', 'Archived'],
+  publication: ['Draft', 'Needs Review', 'Available to Deploy', 'Deploying', 'Published', 'Failed', 'Archived'],
+  story: ['Draft', 'Needs Review', 'Approved', 'Archived'],
+  journal: ['Backlog', 'Needs Confirmation', 'Confirmed'],
+};
+const statusOptions = statusOptionsByKind[kindParam] || ['Draft'];
+
+const platformLimit = record?.platform === 'X' ? 280 : record?.platform === 'LinkedIn' ? 3000 : null;
+const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
+---
+<StudioLayout title={record ? `Edit: ${record.title}` : 'Editor'} session={session}>
+  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem;">
+    <nav class="mono muted">
+      <a href="/studio/calendar/">Calendar</a> / <span>Editor ({kindParam})</span>
+    </nav>
+    <div style="display: flex; gap: 0.5rem;">
+      {prevRecord && (
+        <a class="btn" href={`/studio/editor/${prevRecord.pageId}/?kind=${kindParam}`}>&larr; Previous</a>
+      )}
+      {nextRecord && (
+        <a class="btn" href={`/studio/editor/${nextRecord.pageId}/?kind=${kindParam}`}>Next &rarr;</a>
+      )}
+    </div>
+  </div>
+
+  {!record ? (
+    <div class="card">
+      <h1>Record Not Found</h1>
+      <p class="muted">Could not find <code>{id}</code> in <code>{kindParam}</code>.</p>
+    </div>
+  ) : (
+    <form id="studio-editor-form" class="grid" style="gap: 1.25rem;">
+      <div class="card" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+        <div>
+          <span class="badge badge-accent">{record.platform || kindParam}</span>
+          <span class="mono muted" style="margin-left: 0.5rem; font-size: 0.82rem;">
+            Rev {record.revision ?? 1} &middot; Approved Rev: {record.approvedRevision ?? 'None'} &middot;
+            Public Approval: {String(record.publicApproval)}
+          </span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 0.75rem;">
+          <span id="save-status" class="mono muted" style="font-size: 0.84rem;">Saved</span>
+          <button type="submit" id="save-btn" class="btn btn-primary">Save to Notion</button>
+        </div>
+      </div>
+
+      <div id="conflict-banner" class="card" style="display: none; border-color: #dc2626;">
+        <strong>Concurrency Conflict Detected</strong>
+        <p id="conflict-msg" class="muted" style="margin: 0.35rem 0 0.75rem;"></p>
+        <div style="display: flex; gap: 0.5rem;">
+          <button type="button" id="reload-latest-btn" class="btn">Reload Latest from Notion</button>
+          <button type="button" id="force-save-btn" class="btn btn-primary">Overwrite Notion</button>
+        </div>
+      </div>
+
+      <div class="card" style="display: grid; gap: 1rem;">
+        <div>
+          <label for="ed-title" class="mono" style="display: block; margin-bottom: 0.35rem;">Title</label>
+          <input id="ed-title" name="title" class="search-input" style="width: 100%;" value={record.title} required />
+        </div>
+
+        <div class="grid grid-3">
+          {kindParam === 'publication' && (
+            <div>
+              <label for="ed-slug" class="mono" style="display: block; margin-bottom: 0.35rem;">Slug</label>
+              <input id="ed-slug" name="slug" class="search-input" style="width: 100%;" value={record.slug || ''} pattern="^[a-z0-9]+(-[a-z0-9]+)*$" />
+            </div>
+          )}
+
+          {(kindParam === 'calendar' || kindParam === 'publication') && (
+            <div>
+              <label for="ed-due" class="mono" style="display: block; margin-bottom: 0.35rem;">Due (Asia/Kolkata)</label>
+              <input id="ed-due" name="dueAt" type="datetime-local" class="search-input" style="width: 100%;" value={dueInputVal} />
+            </div>
+          )}
+
+          <div>
+            <label for="ed-status" class="mono" style="display: block; margin-bottom: 0.35rem;">Status</label>
+            <select id="ed-status" name="status" class="search-input" style="width: 100%;">
+              {statusOptions.map((s) => (
+                <option value={s} selected={record.status === s}>{s}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.35rem;">
+            <label for="ed-markdown" class="mono">Markdown / Post Body</label>
+            <span id="ed-metrics" class="mono muted" style="font-size: 0.8rem;"></span>
+          </div>
+          <textarea
+            id="ed-markdown"
+            name="markdown"
+            rows="14"
+            class="search-input"
+            style="width: 100%; font-family: var(--font-mono); line-height: 1.5;"
+          >{record.markdown || ''}</textarea>
+        </div>
+
+        {kindParam === 'journal' && (
+          <div>
+            <label for="ed-notes" class="mono" style="display: block; margin-bottom: 0.35rem;">Editorial Notes</label>
+            <textarea id="ed-notes" name="notes" rows="4" class="search-input" style="width: 100%;">{record.notes || ''}</textarea>
+          </div>
+        )}
+      </div>
+
+      <details class="card">
+        <summary class="mono" style="cursor: pointer;">Compare with Original Loaded Draft</summary>
+        <pre style="white-space: pre-wrap; margin-top: 0.75rem; font-size: 0.85rem;">{record.markdown || '(empty)'}</pre>
+      </details>
+    </form>
+  )}
+
+  {record && (
+    <script
+      is:inline
+      define:vars={{
+        csrfToken: session.csrfToken || '',
+        pageId: record.pageId,
+        kind: kindParam,
+        initialLastEdited: record.lastEdited || '',
+        initialRevision: record.revision ?? null,
+        platformLimit,
+      }}
+    >
+      (function () {
+        var form = document.getElementById('studio-editor-form');
+        var titleEl = document.getElementById('ed-title');
+        var slugEl = document.getElementById('ed-slug');
+        var dueEl = document.getElementById('ed-due');
+        var statusEl = document.getElementById('ed-status');
+        var mdEl = document.getElementById('ed-markdown');
+        var notesEl = document.getElementById('ed-notes');
+        var metricsEl = document.getElementById('ed-metrics');
+        var saveStatus = document.getElementById('save-status');
+        var conflictBanner = document.getElementById('conflict-banner');
+        var conflictMsg = document.getElementById('conflict-msg');
+
+        var dirty = false;
+        var expectedLastEdited = initialLastEdited;
+        var expectedRevision = initialRevision;
+
+        function updateMetrics() {
+          if (!mdEl || !metricsEl) return;
+          var text = mdEl.value || '';
+          var chars = text.length;
+          var words = text.trim() ? text.trim().split(/\s+/).length : 0;
+          var mins = Math.max(1, Math.ceil(words / 200));
+          var limitNote = platformLimit ? ' / ' + platformLimit + (chars > platformLimit ? ' (OVER LIMIT)' : '') : '';
+          metricsEl.textContent = chars + ' chars' + limitNote + ' · ' + words + ' words · ' + mins + ' min read';
+        }
+        updateMetrics();
+
+        [titleEl, slugEl, dueEl, statusEl, mdEl, notesEl].forEach(function (el) {
+          if (!el) return;
+          el.addEventListener('input', function () {
+            dirty = true;
+            if (saveStatus) saveStatus.textContent = 'Unsaved changes';
+            updateMetrics();
+          });
+        });
+
+        window.addEventListener('beforeunload', function (e) {
+          if (dirty) {
+            e.preventDefault();
+            e.returnValue = '';
+          }
+        });
+
+        async function submitWrite(forceOverwrite) {
+          if (saveStatus) saveStatus.textContent = 'Syncing to Notion...';
+          var payload = {
+            pageId: pageId,
+            kind: kind,
+            expectedLastEdited: expectedLastEdited,
+            expectedRevision: expectedRevision,
+            forceOverwrite: Boolean(forceOverwrite),
+            title: titleEl ? titleEl.value : undefined,
+            markdown: mdEl ? mdEl.value : undefined,
+            slug: slugEl ? slugEl.value : undefined,
+            dueAt: dueEl ? (dueEl.value || null) : undefined,
+            status: statusEl ? statusEl.value : undefined,
+            notes: notesEl ? notesEl.value : undefined,
+          };
+
+          var res = await fetch('/api/studio/pages/update/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+            body: JSON.stringify(payload),
+          });
+          var data = await res.json();
+
+          if (res.status === 409 || data.conflict) {
+            if (conflictBanner) conflictBanner.style.display = 'block';
+            if (conflictMsg) conflictMsg.textContent = data.error || 'Record changed in Notion.';
+            if (saveStatus) saveStatus.textContent = 'Conflict (409)';
+            return;
+          }
+
+          if (!res.ok || !data.ok) {
+            if (saveStatus) saveStatus.textContent = 'Error: ' + (data.error || res.status);
+            return;
+          }
+
+          dirty = false;
+          if (conflictBanner) conflictBanner.style.display = 'none';
+          if (data.page) {
+            expectedLastEdited = data.page.lastEdited;
+            expectedRevision = data.page.revision;
+          }
+          if (saveStatus) saveStatus.textContent = 'Saved & Confirmed (Rev ' + (expectedRevision ?? '?') + ')';
+        }
+
+        if (form) {
+          form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            submitWrite(false);
+          });
+        }
+        var reloadBtn = document.getElementById('reload-latest-btn');
+        if (reloadBtn) reloadBtn.addEventListener('click', function () { dirty = false; window.location.reload(); });
+        var forceBtn = document.getElementById('force-save-btn');
+        if (forceBtn) forceBtn.addEventListener('click', function () { submitWrite(true); });
+      })();
+    </script>
+  )}
+</StudioLayout>

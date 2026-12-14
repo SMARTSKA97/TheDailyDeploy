@@ -1,0 +1,106 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+const projectMap = new Map(snapshot.projects.map((p) => [p.pageId, p.title]));
+const journalToProject = new Map(snapshot.journal.map((j) => [j.pageId, j.projectIds[0]]));
+
+// Assign project-specific episode numbers deterministically by developed/lastEdited order
+const episodeCounters = new Map<string, number>();
+const storiesWithEpisodes = [...snapshot.stories]
+  .sort((a, b) => Date.parse(a.lastEdited) - Date.parse(b.lastEdited))
+  .map((s) => {
+    const projId = journalToProject.get(s.journalIds[0]);
+    const projectName = (projId && projectMap.get(projId)) || 'Unassigned';
+    const ep = (episodeCounters.get(projectName) || 0) + 1;
+    episodeCounters.set(projectName, ep);
+    return { ...s, projectName, episode: ep };
+  })
+  .reverse();
+
+const projectNames = Array.from(new Set(storiesWithEpisodes.map((s) => s.projectName))).sort();
+const statuses = Array.from(new Set(storiesWithEpisodes.map((s) => s.status || 'Draft'))).sort();
+---
+<StudioLayout title="Historical Backlog" session={session}>
+  <h1>Historical Content &amp; Backlog</h1>
+  <p class="lead">Searchable archive of engineering stories with project episode numbering and confirmation status. Press <code>/</code> to search.</p>
+
+  <div class="filter-bar">
+    <input id="backlog-search" class="search-input" type="search" placeholder="Search stories or episodes..." aria-label="Search backlog" />
+    <select id="backlog-project" class="search-input" style="flex: 0 1 180px;" aria-label="Filter by project">
+      <option value="all">All Projects</option>
+      {projectNames.map((p) => <option value={p}>{p}</option>)}
+    </select>
+    <select id="backlog-status" class="search-input" style="flex: 0 1 160px;" aria-label="Filter by status">
+      <option value="all">All Statuses</option>
+      {statuses.map((s) => <option value={s}>{s}</option>)}
+    </select>
+  </div>
+
+  <div class="card" style="overflow-x: auto;">
+    <table class="studio-table">
+      <thead>
+        <tr>
+          <th>Episode</th>
+          <th>Project</th>
+          <th>Story Title</th>
+          <th>Status</th>
+          <th>Rev</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {storiesWithEpisodes.map((s) => (
+          <tr
+            class="backlog-row"
+            data-search={`${s.title} ${s.projectName} #${s.episode} ${s.status}`.toLowerCase()}
+            data-project={s.projectName}
+            data-status={s.status || 'Draft'}
+          >
+            <td class="mono">#{s.episode}</td>
+            <td>{s.projectName}</td>
+            <td><a href={`/studio/stories/${s.pageId}/`}>{s.title}</a></td>
+            <td><span class="badge">{s.status || 'Draft'}</span></td>
+            <td class="mono">{s.revision ?? 1}</td>
+            <td>
+              <a class="mono" href={`/studio/stories/${s.pageId}/`}>Variants</a> &middot;
+              <a class="mono" href={`/studio/editor/${s.pageId}/?kind=story`}>Edit</a>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <script is:inline>
+    (function () {
+      var search = document.getElementById('backlog-search');
+      var proj = document.getElementById('backlog-project');
+      var stat = document.getElementById('backlog-status');
+      var rows = document.querySelectorAll('.backlog-row');
+      function filter() {
+        var q = (search && search.value || '').trim().toLowerCase();
+        var p = proj ? proj.value : 'all';
+        var s = stat ? stat.value : 'all';
+        rows.forEach(function (r) {
+          var hay = r.getAttribute('data-search') || '';
+          var rp = r.getAttribute('data-project') || '';
+          var rs = r.getAttribute('data-status') || '';
+          var show = (!q || hay.indexOf(q) !== -1) && (p === 'all' || rp === p) && (s === 'all' || rs === s);
+          r.style.display = show ? '' : 'none';
+        });
+      }
+      [search, proj, stat].forEach(function (el) {
+        if (el) el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', filter);
+      });
+    })();
+  </script>
+</StudioLayout>

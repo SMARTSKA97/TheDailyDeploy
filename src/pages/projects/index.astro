@@ -1,0 +1,84 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import ProjectCard from '../../components/ProjectCard.astro';
+import { contentProvider } from '../../lib/content';
+
+const projects = contentProvider.getProjects();
+const allTechs = Array.from(new Set(projects.flatMap((p) => p.technologies))).sort();
+---
+<BaseLayout title="Projects" description="Software engineering projects, system architectures, and technology stacks.">
+  <h1>Projects</h1>
+  <p class="lead">Systems, developer tools, and static-first web architectures.</p>
+
+  <div class="filter-bar" role="region" aria-label="Filter projects">
+    <label class="skip-link" for="project-search">Search projects</label>
+    <input
+      id="project-search"
+      class="search-input"
+      type="search"
+      placeholder="Search projects by name, summary, or technology..."
+      aria-label="Search projects"
+    />
+    <button type="button" class="filter-pill active" data-tech-filter="all" aria-pressed="true">
+      All
+    </button>
+    {allTechs.map((tech) => (
+      <button
+        type="button"
+        class="filter-pill"
+        data-tech-filter={tech.toLowerCase()}
+        aria-pressed="false"
+      >
+        {tech}
+      </button>
+    ))}
+  </div>
+
+  <div id="projects-grid" class="grid grid-2">
+    {projects.map((project) => (
+      <ProjectCard project={project} />
+    ))}
+  </div>
+
+  <p id="projects-empty" class="muted" style="display: none; margin-top: 1.5rem;">
+    No projects match the selected filter.
+  </p>
+
+  <script is:inline>
+    (function () {
+      var search = document.getElementById('project-search');
+      var buttons = document.querySelectorAll('[data-tech-filter]');
+      var cards = document.querySelectorAll('.project-card');
+      var empty = document.getElementById('projects-empty');
+      var activeTech = 'all';
+
+      function applyFilters() {
+        var q = (search && search.value || '').trim().toLowerCase();
+        var visible = 0;
+        cards.forEach(function (card) {
+          var hay = card.getAttribute('data-search') || '';
+          var techs = (card.getAttribute('data-tech') || '').split(',');
+          var matchesSearch = !q || hay.indexOf(q) !== -1;
+          var matchesTech = activeTech === 'all' || techs.indexOf(activeTech) !== -1;
+          var show = matchesSearch && matchesTech;
+          card.style.display = show ? '' : 'none';
+          if (show) visible++;
+        });
+        if (empty) empty.style.display = visible === 0 ? 'block' : 'none';
+      }
+
+      if (search) search.addEventListener('input', applyFilters);
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeTech = btn.getAttribute('data-tech-filter') || 'all';
+          buttons.forEach(function (b) {
+            var isAct = b === btn;
+            b.classList.toggle('active', isAct);
+            b.setAttribute('aria-pressed', String(isAct));
+          });
+          applyFilters();
+        });
+      });
+    })();
+  </script>
+</BaseLayout>

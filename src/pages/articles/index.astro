@@ -1,0 +1,74 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import ArticleCard from '../../components/ArticleCard.astro';
+import { contentProvider } from '../../lib/content';
+
+const articles = contentProvider.getArticles();
+const allTags = Array.from(new Set(articles.flatMap((a) => a.tags))).sort();
+---
+<BaseLayout title="Technical Articles" description="In-depth technical articles on software architecture, Astro, JSON Schema, and automated publishing.">
+  <h1>Technical Articles</h1>
+  <p class="lead">Deep dives into static-first web engineering, contract validation, and reliable automation.</p>
+
+  <div class="filter-bar" role="region" aria-label="Filter articles">
+    <input
+      id="article-search"
+      class="search-input"
+      type="search"
+      placeholder="Search articles..."
+      aria-label="Search articles"
+    />
+    <button type="button" class="filter-pill active" data-tag-filter="all" aria-pressed="true">
+      All
+    </button>
+    {allTags.map((tag) => (
+      <button
+        type="button"
+        class="filter-pill"
+        data-tag-filter={tag.toLowerCase()}
+        aria-pressed="false"
+      >
+        {tag}
+      </button>
+    ))}
+  </div>
+
+  <div class="grid grid-2">
+    {articles.map((article) => (
+      <ArticleCard article={article} />
+    ))}
+  </div>
+
+  <script is:inline>
+    (function () {
+      var search = document.getElementById('article-search');
+      var buttons = document.querySelectorAll('[data-tag-filter]');
+      var cards = document.querySelectorAll('.article-card');
+      var activeTag = 'all';
+
+      function applyFilters() {
+        var q = (search && search.value || '').trim().toLowerCase();
+        cards.forEach(function (card) {
+          var hay = card.getAttribute('data-search') || '';
+          var tags = (card.getAttribute('data-tags') || '').split(',');
+          var matchesSearch = !q || hay.indexOf(q) !== -1;
+          var matchesTag = activeTag === 'all' || tags.indexOf(activeTag) !== -1;
+          card.style.display = matchesSearch && matchesTag ? '' : 'none';
+        });
+      }
+
+      if (search) search.addEventListener('input', applyFilters);
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeTag = btn.getAttribute('data-tag-filter') || 'all';
+          buttons.forEach(function (b) {
+            var isAct = b === btn;
+            b.classList.toggle('active', isAct);
+            b.setAttribute('aria-pressed', String(isAct));
+          });
+          applyFilters();
+        });
+      });
+    })();
+  </script>
+</BaseLayout>

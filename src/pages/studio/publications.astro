@@ -1,0 +1,154 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import { loadManifest } from '../../lib/publishing/manifest.mjs';
+import { validateCandidate } from '../../lib/publishing/contract.mjs';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+const manifest = loadManifest();
+const manifestEntries = Object.values(manifest.entries || {}) as any[];
+---
+<StudioLayout title="Website Queue" session={session}>
+  <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.75rem;">
+    <div>
+      <h1 style="margin-bottom: 0.25rem;">Website Deployment Queue ({snapshot.publications.length})</h1>
+      <p class="lead">Explicitly approve revisions as <code>Available to Deploy</code> or archive retired rows. Scheduled CI publishes only due, approved, validated entries.</p>
+    </div>
+    <a class="btn" href="/api/studio/export/weekly-package/">Export Weekly Package</a>
+  </div>
+
+  <div class="card" style="overflow-x: auto; margin-top: 1.25rem;">
+    <table class="studio-table">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Slug</th>
+          <th>Status</th>
+          <th>Rev / Approved</th>
+          <th>Due (Asia/Kolkata)</th>
+          <th>Contract Gate</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {snapshot.publications.map((pub) => {
+          const clearedMedia = snapshot.media
+            .filter((m) => pub.mediaIds.includes(m.pageId) && m.status === 'Cleared' && m.assetUrl)
+            .map((m) => ({ id: m.stableId || m.pageId, url: m.assetUrl, alt: m.alt || '' }));
+          const gate = validateCandidate({
+            version: '1.0.0',
+            id: pub.stableId || pub.pageId,
+            revision: pub.revision ?? 0,
+            slug: pub.slug || '',
+            title: pub.title || '',
+            markdown: pub.markdown || '',
+            developedAt: pub.developedAt || '',
+            media: clearedMedia,
+            platform: 'Daily Deploy',
+            status: pub.status,
+            publicApproval: pub.publicApproval,
+            approvedRevision: pub.approvedRevision,
+            synthetic: pub.synthetic,
+            dueAt: pub.dueAt,
+            deployedAt: pub.deployedAt,
+            publishedAt: pub.publishedAt,
+          });
+          return (
+            <tr class="pub-row" data-page-id={pub.pageId} data-last-edited={pub.lastEdited} data-revision={pub.revision ?? 1}>
+              <td>
+                <strong>{pub.title}</strong>
+              </td>
+              <td class="mono">{pub.slug || '—'}</td>
+              <td><span class="badge">{pub.status || 'Draft'}</span></td>
+              <td class="mono">{pub.revision ?? '—'} / {pub.approvedRevision ?? '—'}</td>
+              <td class="mono">{pub.dueAt || 'Unscheduled'}</td>
+              <td class="mono" style="font-size: 0.78rem;">
+                {gate.valid ? (
+                  <span class="badge badge-accent">ELIGIBLE</span>
+                ) : (
+                  <span class="muted">{gate.errors[0] || 'Blocked'}</span>
+                )}
+              </td>
+              <td>
+                <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                  <a class="btn" href={`/studio/article-preview/${pub.pageId}/`} style="padding: 0.25rem 0.55rem; font-size: 0.78rem;">Preview</a>
+                  <a class="btn" href={`/studio/editor/${pub.pageId}/?kind=publication`} style="padding: 0.25rem 0.55rem; font-size: 0.78rem;">Edit</a>
+                  <button type="button" class="btn btn-primary approve-pub-btn" style="padding: 0.25rem 0.55rem; font-size: 0.78rem;">
+                    Approve Rev
+                  </button>
+                  <button type="button" class="btn archive-pub-btn" style="padding: 0.25rem 0.55rem; font-size: 0.78rem;">
+                    Archive
+                  </button>
+                </div>
+                <span class="mono muted pub-msg" style="font-size: 0.75rem; display: block; margin-top: 0.25rem;"></span>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+
+  <section class="section">
+    <h2>Persisted Manifest &amp; Live Public URLs ({manifestEntries.length})</h2>
+    {manifestEntries.length === 0 ? (
+      <div class="card"><p class="muted" style="margin: 0;">No Notion-synced entries in <code>data/publications/manifest.json</code> yet.</p></div>
+    ) : (
+      <div class="card" style="overflow-x: auto;">
+        <table class="studio-table">
+          <thead><tr><th>Title</th><th>Slug</th><th>Status</th><th>Rev</th><th>Deployed</th><th>Public URL</th></tr></thead>
+          <tbody>
+            {manifestEntries.map((e) => (
+              <tr>
+                <td>{e.title}</td>
+                <td class="mono">{e.slug}</td>
+                <td><span class="badge badge-accent">{e.status}</span></td>
+                <td class="mono">{e.revision}</td>
+                <td class="mono">{e.deployedAt || 'Pending'}</td>
+                <td><a href={`/journal/${e.slug}/`} class="mono">/journal/{e.slug}/</a></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+
+  <script is:inline define:vars={{ csrfToken: session.csrfToken || '' }}>
+    (function () {
+      async function runAction(row, action) {
+        var msg = row.querySelector('.pub-msg');
+        if (msg) msg.textContent = action === 'approve' ? 'Approving...' : 'Archiving...';
+        var res = await fetch('/api/studio/publications/approve/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+          body: JSON.stringify({
+            pageId: row.getAttribute('data-page-id'),
+            action: action,
+            expectedLastEdited: row.getAttribute('data-last-edited'),
+            expectedRevision: Number(row.getAttribute('data-revision') || '1'),
+          }),
+        });
+        var data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (msg) msg.textContent = data.error || 'Action failed';
+          return;
+        }
+        window.location.reload();
+      }
+
+      document.querySelectorAll('.pub-row').forEach(function (row) {
+        var app = row.querySelector('.approve-pub-btn');
+        var arch = row.querySelector('.archive-pub-btn');
+        if (app) app.addEventListener('click', function () { runAction(row, 'approve'); });
+        if (arch) arch.addEventListener('click', function () { runAction(row, 'archive'); });
+      });
+    })();
+  </script>
+</StudioLayout>

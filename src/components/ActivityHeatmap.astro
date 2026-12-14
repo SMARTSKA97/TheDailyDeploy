@@ -1,0 +1,27 @@
+---
+import type { ActivityDay } from '../lib/content/types';
+
+interface Props {
+  days: ActivityDay[];
+  title?: string;
+}
+
+const { days, title = 'Development Activity (Last 12 Weeks)' } = Astro.props;
+const totalEvents = days.reduce((sum, d) => sum + d.count, 0);
+---
+<section class="heatmap-wrap" aria-label={title}>
+  <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.75rem; gap: 0.5rem; flex-wrap: wrap;">
+    <span class="mono" style="font-weight: 600;">{title}</span>
+    <span class="mono muted">{totalEvents} recorded engineering events</span>
+  </div>
+  <div class="heatmap-grid" role="img" aria-label={`Activity heatmap showing ${totalEvents} events over ${days.length} days`}>
+    {days.map((day) => (
+      <span
+        class="heat-cell"
+        data-level={day.level}
+        title={`${day.date}: ${day.count} event${day.count === 1 ? '' : 's'}`}
+        aria-label={`${day.date}: ${day.count} events`}
+      />
+    ))}
+  </div>
+</section>

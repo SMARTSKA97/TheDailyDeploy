@@ -1,0 +1,39 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+---
+<StudioLayout title="Development Journal" session={session}>
+  <h1>Development Journal ({snapshot.journal.length})</h1>
+  <p class="lead">Development logs ingested by Developer Intelligence.</p>
+
+  <div class="card" style="overflow-x: auto;">
+    <table class="studio-table">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Status</th>
+          <th>Developed</th>
+          <th>Revision</th>
+        </tr>
+      </thead>
+      <tbody>
+        {snapshot.journal.map((j) => (
+          <tr>
+            <td>{j.title}</td>
+            <td><span class="badge">{j.status || '—'}</span></td>
+            <td class="mono">{j.developedAt || '—'}</td>
+            <td class="mono">{j.revision ?? '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</StudioLayout>

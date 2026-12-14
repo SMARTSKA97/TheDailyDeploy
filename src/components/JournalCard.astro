@@ -1,0 +1,38 @@
+---
+import type { JournalEntry } from '../lib/content/types';
+
+interface Props {
+  entry: JournalEntry;
+}
+
+const { entry } = Astro.props;
+const dateLabel = new Date(entry.developedAt).toLocaleDateString('en-US', {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'Asia/Kolkata',
+});
+---
+<article
+  class="card journal-card"
+  data-search={`${entry.title} ${entry.summary} ${entry.tags.join(' ')}`.toLowerCase()}
+  data-tags={entry.tags.join(',').toLowerCase()}
+>
+  <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;">
+    <span class="mono muted">{dateLabel} &middot; {entry.readingTimeMinutes} min read</span>
+    {entry.source === 'notion-published' && (
+      <span class="badge badge-accent">Notion Published</span>
+    )}
+  </div>
+  <h3 style="margin-top: 0.4rem;">
+    <a href={`/journal/${entry.slug}/`}>{entry.title}</a>
+  </h3>
+  <p class="muted" style="margin: 0; font-size: 0.92rem;">{entry.summary}</p>
+  {entry.tags.length > 0 && (
+    <div class="badge-row">
+      {entry.tags.map((tag) => (
+        <span class="badge">#{tag}</span>
+      ))}
+    </div>
+  )}
+</article>

@@ -1,0 +1,94 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+const publishedByPlatform: Record<string, number> = {};
+for (const c of snapshot.calendar) {
+  if (c.status === 'Published') {
+    const p = c.platform || 'Unassigned';
+    publishedByPlatform[p] = (publishedByPlatform[p] || 0) + 1;
+  }
+}
+const totalImpressions = snapshot.analytics.reduce((sum, a) => sum + (a.impressions ?? 0), 0);
+const totalClicks = snapshot.analytics.reduce((sum, a) => sum + (a.clicks ?? 0), 0);
+---
+<StudioLayout title="Analytics" session={session}>
+  <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.75rem;">
+    <div>
+      <h1 style="margin-bottom: 0.25rem;">Analytics ({snapshot.analytics.length})</h1>
+      <p class="lead">Real supplied metrics from Notion Analytics &amp; publication records (zero fabricated data).</p>
+    </div>
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+      <a class="btn btn-primary" href="/api/studio/analytics/export/">Export CSV</a>
+      <a class="btn" href="/api/studio/export/weekly-package/">Export Weekly JSON</a>
+    </div>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.analytics.length}</div>
+      <div class="stat-label">Tracked Rows</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{totalImpressions}</div>
+      <div class="stat-label">Total Impressions</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{totalClicks}</div>
+      <div class="stat-label">Total Clicks</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.metrics.publishedContent}</div>
+      <div class="stat-label">Published Total</div>
+    </div>
+  </div>
+
+  <div class="grid grid-2" style="margin-top: 1.5rem;">
+    <section class="card">
+      <h2>Published by Platform</h2>
+      {Object.keys(publishedByPlatform).length === 0 ? (
+        <p class="muted">No published calendar items recorded yet.</p>
+      ) : (
+        <table class="studio-table">
+          <thead><tr><th>Platform</th><th>Published</th></tr></thead>
+          <tbody>
+            {Object.entries(publishedByPlatform).map(([plat, count]) => (
+              <tr><td>{plat}</td><td class="mono">{count}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+
+    <section class="card">
+      <h2>Recorded Notion Analytics</h2>
+      {snapshot.analytics.length === 0 ? (
+        <p class="muted" style="margin: 0;">No analytics records recorded in Notion yet.</p>
+      ) : (
+        <table class="studio-table">
+          <thead>
+            <tr><th>Name</th><th>Status</th><th>Impressions</th><th>Clicks</th></tr>
+          </thead>
+          <tbody>
+            {snapshot.analytics.map((a) => (
+              <tr>
+                <td>{a.title}</td>
+                <td><span class="badge">{a.status || 'Pending'}</span></td>
+                <td class="mono">{a.impressions ?? 0}</td>
+                <td class="mono">{a.clicks ?? 0}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  </div>
+</StudioLayout>

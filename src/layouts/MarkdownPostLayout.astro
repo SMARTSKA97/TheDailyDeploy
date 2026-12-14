@@ -1,0 +1,13 @@
+---
+import BaseLayout from './BaseLayout.astro';
+
+const { frontmatter } = Astro.props;
+---
+<BaseLayout title={frontmatter.title || 'Post'} description={frontmatter.description}>
+  <nav aria-label="Breadcrumb" class="mono muted" style="margin-bottom: 1rem;">
+    <a href="/blog/">Blog</a> / <span>{frontmatter.title}</span>
+  </nav>
+  <article class="prose">
+    <slot />
+  </article>
+</BaseLayout>

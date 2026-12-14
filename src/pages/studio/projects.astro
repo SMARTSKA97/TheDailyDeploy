@@ -1,0 +1,30 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+---
+<StudioLayout title="Projects" session={session}>
+  <h1>Projects ({snapshot.projects.length})</h1>
+  <p class="lead">Software projects tracked in Notion.</p>
+
+  <div class="grid grid-2">
+    {snapshot.projects.map((p) => (
+      <article class="card">
+        <div style="display: flex; justify-content: space-between; gap: 0.5rem;">
+          <h3 style="margin: 0;">{p.title}</h3>
+          <span class="badge">{p.status || 'Active'}</span>
+        </div>
+        <p class="mono muted" style="font-size: 0.8rem; margin: 0.5rem 0 0;">
+          Stories: {snapshot.metrics.projectStoryCounts[p.title] || 0} &middot; Rev {p.revision ?? 1}
+        </p>
+      </article>
+    ))}
+  </div>
+</StudioLayout>
