@@ -250,6 +250,25 @@ export const MOCK_JOURNAL_ENTRIES: JournalEntry[] = [
 
 export const MOCK_CHANGELOG: ChangelogRelease[] = [
   {
+    version: '2.3.0',
+    date: '2026-12-15',
+    projectSlug: 'daily-deploy-web',
+    projectName: 'Daily Deploy Web',
+    summary: 'Full-width responsive layout, 52-week activity graph, quick search palette, and week-scoped Studio reviews.',
+    features: [
+      'Added a Command Palette (Search / Ctrl+K) in the header to jump straight to any project, journal entry, article, or page',
+      'Expanded the Activity Heatmap to a full-width 52-week contribution view across Home and Journal',
+      'Upgraded desktop layout width and balanced Projects into a 3-column grid with zero empty gaps',
+      'Scoped Studio Weekly Review and weekly export packages to the selected week in India Standard Time (IST)',
+    ],
+    fixes: [
+      'Unified article rendering between the public Journal and Studio Article Preview',
+      'Added automatic slug deduplication and capped the RSS feed to the latest 50 posts',
+      'Improved Studio loading reliability with request deduplication and cached fallback on transient errors',
+    ],
+    isSyntheticMock: true,
+  },
+  {
     version: '2.2.0',
     date: '2026-12-15',
     projectSlug: 'daily-deploy-web',

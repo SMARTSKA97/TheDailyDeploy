@@ -1,0 +1,73 @@
+---
+interface MediaItem {
+  url: string;
+  localPath?: string | null;
+  alt: string;
+}
+
+interface Props {
+  title: string;
+  dateIso?: string | null;
+  readingTimeMinutes: number;
+  revision?: number | null;
+  showRevision?: boolean;
+  tags?: string[];
+  media?: MediaItem[];
+  html: string;
+  entryId?: string;
+}
+
+const {
+  title,
+  dateIso,
+  readingTimeMinutes,
+  revision = null,
+  showRevision = false,
+  tags = [],
+  media = [],
+  html,
+  entryId,
+} = Astro.props;
+
+const dateLabel = dateIso
+  ? new Date(dateIso).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      timeZone: 'Asia/Kolkata',
+    })
+  : 'Date unset';
+---
+<article
+  class="prose reveal"
+  style="margin: 0 auto; width: 100%;"
+  data-entry-id={entryId}
+  data-revision={revision ?? ''}
+>
+  <header style="margin-bottom: 1.5rem;">
+    <div class="mono muted" style="margin-bottom: 0.45rem;">
+      {dateLabel} &middot; {readingTimeMinutes} min read
+      {showRevision && revision ? ` · Revision ${revision}` : ''}
+    </div>
+    <h1>{title}</h1>
+    {tags.length > 0 && (
+      <div class="badge-row">
+        {tags.map((tag) => (
+          <span class="badge">#{tag}</span>
+        ))}
+      </div>
+    )}
+  </header>
+
+  {media.length > 0 && (
+    <figure style="margin: 1.5rem 0;">
+      {media.map((m) => (
+        <img src={m.localPath || m.url} alt={m.alt} loading="lazy" decoding="async" />
+      ))}
+    </figure>
+  )}
+
+  <slot name="before-body" />
+
+  <div set:html={html} />
+</article>

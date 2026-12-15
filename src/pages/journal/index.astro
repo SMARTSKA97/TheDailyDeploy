@@ -5,7 +5,7 @@ import JournalCard from '../../components/JournalCard.astro';
 import { contentProvider } from '../../lib/content';
 
 const entries = contentProvider.getJournalEntries();
-const heatmap = contentProvider.getActivityHeatmap(84);
+const heatmap = contentProvider.getActivityHeatmap(364);
 ---
 <BaseLayout title="Engineering Journal" description="Chronological daily engineering journal and Notion-synced deployment logs.">
   <section class="page-header reveal">

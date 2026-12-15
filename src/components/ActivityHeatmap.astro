@@ -6,7 +6,7 @@ interface Props {
   title?: string;
 }
 
-const { days, title = 'Development Activity (Last 12 Weeks)' } = Astro.props;
+const { days, title = 'Development Activity (Last 52 Weeks)' } = Astro.props;
 const totalEvents = days.reduce((sum, d) => sum + d.count, 0);
 ---
 <section class="heatmap-wrap reveal" aria-label={title}>

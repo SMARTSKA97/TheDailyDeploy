@@ -1,5 +1,6 @@
 ---
 import StudioLayout from '../../../layouts/StudioLayout.astro';
+import ArticleBody from '../../../components/ArticleBody.astro';
 import { getStudioSnapshot } from '../../../lib/studio/notion-studio';
 import { getRuntimeEnv } from '../../../lib/studio/env';
 import { sanitizeMarkdownToHtml, estimateReadingTimeMinutes } from '../../../lib/publishing/sanitizer.mjs';
@@ -65,24 +66,18 @@ const gateCheck = pub
       </div>
 
       <div id="preview-frame" class="card" style="width: 100%; max-width: 100%; margin: 0 auto; transition: max-width 0.25s ease;">
-        <article class="prose" style="margin: 0 auto; width: 100%;">
-          <header style="margin-bottom: 1.5rem;">
-            <div class="mono muted" style="margin-bottom: 0.4rem;">
-              {pub.developedAt ? new Date(pub.developedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Kolkata' }) : 'Date unset'} &middot; {readingTime} min read &middot; Rev {pub.revision ?? 1}
-            </div>
-            <h1>{pub.title}</h1>
-          </header>
-
-          {clearedMedia.length > 0 && (
-            <figure style="margin: 1.25rem 0;">
-              {clearedMedia.map((m) => (
-                <img src={m.assetUrl} alt={m.alt} loading="lazy" decoding="async" />
-              ))}
-            </figure>
-          )}
-
+        <ArticleBody
+          title={pub.title}
+          dateIso={pub.developedAt}
+          readingTimeMinutes={readingTime}
+          revision={pub.revision ?? 1}
+          showRevision={true}
+          media={clearedMedia.map((m) => ({ url: m.assetUrl, alt: m.alt }))}
+          html={html}
+          entryId={pub.stableId || pub.pageId}
+        >
           {pendingMedia.length > 0 && (
-            <div class="card" style="margin: 1rem 0; border-style: dashed;">
+            <div slot="before-body" class="card" style="margin: 1rem 0; border-style: dashed;">
               <strong class="mono">Uncleared Media Placeholders ({pendingMedia.length})</strong>
               <ul class="muted" style="margin: 0.4rem 0 0; padding-left: 1.25rem; font-size: 0.84rem;">
                 {pendingMedia.map((m) => (
@@ -91,9 +86,7 @@ const gateCheck = pub
               </ul>
             </div>
           )}
-
-          <div set:html={html} />
-        </article>
+        </ArticleBody>
 
         <section class="section" style="border-top: 1px solid var(--border); padding-top: 1rem;">
           <h2 class="mono" style="font-size: 0.9rem;">SEO &amp; Open Graph Preview</h2>

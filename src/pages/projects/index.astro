@@ -36,7 +36,7 @@ const allTechs = Array.from(new Set(projects.flatMap((p) => p.technologies))).so
     ))}
   </div>
 
-  <div id="projects-grid" class="grid grid-2 reveal-stagger">
+  <div id="projects-grid" class="grid grid-3 reveal-stagger">
     {projects.map((project) => (
       <ProjectCard project={project} />
     ))}

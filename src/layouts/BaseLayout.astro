@@ -1,6 +1,6 @@
 ---
 import '../styles/global.css';
-import { isPreviewModeEnabled } from '../lib/content';
+import { contentProvider, isPreviewModeEnabled } from '../lib/content';
 
 interface Props {
   title: string;
@@ -32,6 +32,13 @@ const navItems = [
 ];
 
 const currentPath = Astro.url.pathname;
+
+const searchItems = [
+  ...navItems.map((n) => ({ label: n.label, kind: 'Page', href: n.href })),
+  ...contentProvider.getProjects().map((p) => ({ label: p.name, kind: 'Project', href: `/projects/${p.slug}/` })),
+  ...contentProvider.getJournalEntries().map((j) => ({ label: j.title, kind: 'Journal', href: `/journal/${j.slug}/` })),
+  ...contentProvider.getArticles().map((a) => ({ label: a.title, kind: 'Article', href: `/articles/${a.slug}/` })),
+];
 ---
 <!doctype html>
 <html lang="en">
@@ -58,6 +65,26 @@ const currentPath = Astro.url.pathname;
     <meta name="twitter:description" content={description} />
 
     <!-- Zero-flash theme initialization -->
+    <div id="cmdk-backdrop" class="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Quick search">
+      <div class="cmdk-dialog">
+        <input
+          id="cmdk-input"
+          class="cmdk-input"
+          type="search"
+          placeholder="Jump to a project, journal entry, article, or page..."
+          autocomplete="off"
+        />
+        <div id="cmdk-list" class="cmdk-list">
+          {searchItems.map((item) => (
+            <a class="cmdk-item" href={item.href} data-cmdk-label={item.label.toLowerCase()}>
+              <span>{item.label}</span>
+              <span class="badge">{item.kind}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </div>
+
     <script is:inline>
       (function () {
         try {
@@ -95,6 +122,16 @@ const currentPath = Astro.url.pathname;
         </nav>
 
         <div class="header-actions">
+          <button
+            type="button"
+            id="cmdk-open-btn"
+            class="icon-btn"
+            aria-label="Quick search"
+            title="Quick search (Ctrl+K)"
+          >
+            <span>Search</span>
+            <kbd class="mono muted" style="font-size: 0.72rem; opacity: 0.8;">⌘K</kbd>
+          </button>
           <button
             type="button"
             id="theme-toggle"
@@ -137,6 +174,26 @@ const currentPath = Astro.url.pathname;
         </div>
       </div>
     </footer>
+
+    <div id="cmdk-backdrop" class="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Quick search">
+      <div class="cmdk-dialog">
+        <input
+          id="cmdk-input"
+          class="cmdk-input"
+          type="search"
+          placeholder="Jump to a project, journal entry, article, or page..."
+          autocomplete="off"
+        />
+        <div id="cmdk-list" class="cmdk-list">
+          {searchItems.map((item) => (
+            <a class="cmdk-item" href={item.href} data-cmdk-label={item.label.toLowerCase()}>
+              <span>{item.label}</span>
+              <span class="badge">{item.kind}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </div>
 
     <script is:inline>
       (function () {
@@ -193,6 +250,46 @@ const currentPath = Astro.url.pathname;
             });
           }, { passive: true });
         }
+        var cmdkBackdrop = document.getElementById('cmdk-backdrop');
+        var cmdkOpenBtn = document.getElementById('cmdk-open-btn');
+        var cmdkInput = document.getElementById('cmdk-input');
+        var cmdkItems = document.querySelectorAll('[data-cmdk-label]');
+        function openCmdk() {
+          if (!cmdkBackdrop) return;
+          cmdkBackdrop.classList.add('open');
+          if (cmdkInput) {
+            cmdkInput.value = '';
+            cmdkItems.forEach(function (el) { el.style.display = ''; });
+            setTimeout(function () { cmdkInput.focus(); }, 20);
+          }
+        }
+        function closeCmdk() {
+          if (cmdkBackdrop) cmdkBackdrop.classList.remove('open');
+        }
+        if (cmdkOpenBtn) cmdkOpenBtn.addEventListener('click', openCmdk);
+        if (cmdkBackdrop) {
+          cmdkBackdrop.addEventListener('click', function (e) {
+            if (e.target === cmdkBackdrop) closeCmdk();
+          });
+        }
+        if (cmdkInput) {
+          cmdkInput.addEventListener('input', function () {
+            var q = cmdkInput.value.trim().toLowerCase();
+            cmdkItems.forEach(function (el) {
+              var lbl = el.getAttribute('data-cmdk-label') || '';
+              el.style.display = !q || lbl.indexOf(q) !== -1 ? '' : 'none';
+            });
+          });
+        }
+        document.addEventListener('keydown', function (e) {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            if (cmdkBackdrop && cmdkBackdrop.classList.contains('open')) closeCmdk();
+            else openCmdk();
+          } else if (e.key === 'Escape') {
+            closeCmdk();
+          }
+        });
       })();
     </script>
   </body>

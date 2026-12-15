@@ -5,6 +5,7 @@ import { getRuntimeEnv } from '../../lib/studio/env';
 import { extractStorySelectionScore, sortPlatformVariants } from '../../lib/studio/story-helpers';
 import { getDiMediaManifestForStudio } from '../../lib/studio/media-studio';
 import { sanitizeMarkdownToHtml, estimateReadingTimeMinutes } from '../../lib/publishing/sanitizer.mjs';
+import { getKolkataWeekWindow, isInKolkataWeek } from '../../lib/studio/week-helpers';
 import type { StudioSession } from '../../lib/studio/auth';
 
 export const prerender = false;
@@ -13,11 +14,32 @@ const session = (Astro.locals as any).studioSession as StudioSession;
 const runtimeEnv = await getRuntimeEnv();
 const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
 
-const scope = Astro.url.searchParams.get('scope') === 'all' ? 'all' : 'with-variants';
+const weekParam = Astro.url.searchParams.get('weekStart');
+const weekWindow = getKolkataWeekWindow(weekParam);
+const scopeParam = Astro.url.searchParams.get('scope');
+const scope = scopeParam === 'all' ? 'all' : scopeParam === 'with-variants' ? 'with-variants' : 'week';
+
+const weekCalendar = snapshot.calendar.filter((c) => c.status !== 'Archived' && isInKolkataWeek(c.dueAt, weekWindow));
+const weekPubs = snapshot.publications.filter((p) => p.status !== 'Archived' && isInKolkataWeek(p.dueAt, weekWindow));
+const weekStoryIds = new Set([
+  ...weekCalendar.flatMap((c) => c.storyIds || []),
+  ...weekPubs.flatMap((p) => p.storyIds || []),
+]);
+
+const storiesForWeek = snapshot.stories.filter((st) => weekStoryIds.has(st.pageId));
 const storiesWithVariants = snapshot.stories.filter((st) =>
   snapshot.calendar.some((c) => c.storyIds.includes(st.pageId)),
 );
-const stories = scope === 'all' ? snapshot.stories : storiesWithVariants.length > 0 ? storiesWithVariants : snapshot.stories;
+const stories =
+  scope === 'all'
+    ? snapshot.stories
+    : scope === 'with-variants'
+      ? storiesWithVariants.length > 0
+        ? storiesWithVariants
+        : snapshot.stories
+      : storiesForWeek.length > 0
+        ? storiesForWeek
+        : storiesWithVariants;
 
 const storyIdParam = Astro.url.searchParams.get('storyId');
 const stepParam = Number(Astro.url.searchParams.get('step') || '0');

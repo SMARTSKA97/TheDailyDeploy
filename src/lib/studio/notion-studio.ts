@@ -47,11 +47,15 @@ export interface StudioSnapshot {
 }
 
 let cachedSnapshot: { data: StudioSnapshot; fetchedAt: number } | null = null;
+let inFlightSnapshot: Promise<StudioSnapshot> | null = null;
+let cachedDbMap: { parentPageId: string; map: Partial<Record<NotionDbName, string>>; fetchedAt: number } | null = null;
 const CACHE_TTL_MS = 60_000;
+const DB_MAP_TTL_MS = 10 * 60_000;
 
 async function notionFetch(token: string, endpoint: string, init: RequestInit = {}, attempt = 0): Promise<any> {
   const res = await fetch(`${NOTION_API_BASE}${endpoint}`, {
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(10_000),
     headers: {
       Authorization: `Bearer ${token}`,
       'Notion-Version': NOTION_VERSION,
@@ -71,7 +75,10 @@ async function notionFetch(token: string, endpoint: string, init: RequestInit = 
   return res.json();
 }
 
-async function discoverAllDatabases(token: string, parentPageId: string): Promise<Partial<Record<NotionDbName, string>>> {
+async function discoverAllDatabases(token: string, parentPageId: string, forceRefresh = false): Promise<Partial<Record<NotionDbName, string>>> {
+  if (!forceRefresh && cachedDbMap && cachedDbMap.parentPageId === parentPageId && Date.now() - cachedDbMap.fetchedAt < DB_MAP_TTL_MS) {
+    return cachedDbMap.map;
+  }
   const map: Partial<Record<NotionDbName, string>> = {};
   let cursor: string | undefined;
   do {
@@ -85,6 +92,7 @@ async function discoverAllDatabases(token: string, parentPageId: string): Promis
     }
     cursor = data.has_more ? data.next_cursor : undefined;
   } while (cursor);
+  cachedDbMap = { parentPageId, map, fetchedAt: Date.now() };
   return map;
 }
 
@@ -171,6 +179,12 @@ export async function getStudioSnapshot(options: {
   if (!forceRefresh && cachedSnapshot && Date.now() - cachedSnapshot.fetchedAt < CACHE_TTL_MS) {
     return cachedSnapshot.data;
   }
+
+  if (!forceRefresh && inFlightSnapshot) {
+    return inFlightSnapshot;
+  }
+
+  const run = (async (): Promise<StudioSnapshot> => {
 
   const now = new Date();
   const in7DaysMs = now.getTime() + 7 * 24 * 60 * 60 * 1000;
@@ -349,6 +363,12 @@ export async function getStudioSnapshot(options: {
     cachedSnapshot = { data: snapshot, fetchedAt: Date.now() };
     return snapshot;
   } catch (err) {
+    if (err && cachedSnapshot) {
+      return {
+        ...cachedSnapshot.data,
+        error: `Refresh warning (serving cached snapshot): ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
     return {
       connected: false,
       credentialSource: creds.source,
@@ -364,5 +384,17 @@ export async function getStudioSnapshot(options: {
       analytics: [],
       metrics: emptyMetrics,
     };
+  }
+  })();
+
+  if (!forceRefresh) {
+    inFlightSnapshot = run;
+  }
+  try {
+    return await run;
+  } finally {
+    if (inFlightSnapshot === run) {
+      inFlightSnapshot = null;
+    }
   }
 }

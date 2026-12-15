@@ -22,6 +22,8 @@ function toDateKey(isoOrDate: string): string {
 }
 
 export class CompositeContentProvider implements ContentProvider {
+  private _journalCache: JournalEntry[] | null = null;
+
   getProfile() {
     return MOCK_PROFILE;
   }
@@ -35,9 +37,18 @@ export class CompositeContentProvider implements ContentProvider {
   }
 
   getJournalEntries(): JournalEntry[] {
+    if (this._journalCache) return this._journalCache;
     const notionEntries = getNotionPublishedEntries();
-    const combined = [...notionEntries, ...MOCK_JOURNAL_ENTRIES];
-    return combined.sort((a, b) => Date.parse(b.developedAt) - Date.parse(a.developedAt));
+    const seenSlugs = new Set<string>();
+    const deduped: JournalEntry[] = [];
+    for (const entry of [...notionEntries, ...MOCK_JOURNAL_ENTRIES]) {
+      const slugKey = entry.slug.toLowerCase();
+      if (seenSlugs.has(slugKey)) continue;
+      seenSlugs.add(slugKey);
+      deduped.push(entry);
+    }
+    this._journalCache = deduped.sort((a, b) => Date.parse(b.developedAt) - Date.parse(a.developedAt));
+    return this._journalCache;
   }
 
   getJournalEntryBySlug(slug: string) {

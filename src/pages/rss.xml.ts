@@ -20,7 +20,7 @@ export const GET: APIRoute = ({ site }) => {
       title: j.title,
       link: `${baseUrl}/journal/${j.slug}/`,
       description: j.summary,
-      pubDate: new Date(j.developedAt).toUTCString(),
+      pubDate: new Date(j.publishedAt || j.developedAt).toUTCString(),
       guid: `${baseUrl}/journal/${j.slug}/`,
     })),
     ...articles.map((a) => ({
@@ -30,7 +30,9 @@ export const GET: APIRoute = ({ site }) => {
       pubDate: new Date(a.publishedAt).toUTCString(),
       guid: `${baseUrl}/articles/${a.slug}/`,
     })),
-  ].sort((a, b) => Date.parse(b.pubDate) - Date.parse(a.pubDate));
+  ]
+    .sort((a, b) => Date.parse(b.pubDate) - Date.parse(a.pubDate))
+    .slice(0, 50);
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
