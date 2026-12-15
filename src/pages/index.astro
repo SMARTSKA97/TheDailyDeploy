@@ -1,34 +1,55 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
-import ActivityHeatmap from '../components/ActivityHeatmap.astro';
-import ProjectCard from '../components/ProjectCard.astro';
-import JournalCard from '../components/JournalCard.astro';
-import ArticleCard from '../components/ArticleCard.astro';
-import { contentProvider } from '../lib/content';
+import BaseLayout from "../layouts/BaseLayout.astro";
+import ActivityHeatmap from "../components/ActivityHeatmap.astro";
+import ProjectCard from "../components/ProjectCard.astro";
+import JournalCard from "../components/JournalCard.astro";
+import ArticleCard from "../components/ArticleCard.astro";
+import { contentProvider } from "../lib/content";
 
 const profile = contentProvider.getProfile();
 const stats = contentProvider.getStats();
 const heatmap = contentProvider.getActivityHeatmap(84);
-const featuredProjects = contentProvider.getProjects().filter((p) => p.featured);
+const featuredProjects = contentProvider
+  .getProjects()
+  .filter((p) => p.featured);
 const latestJournal = contentProvider.getJournalEntries().slice(0, 4);
 const latestArticles = contentProvider.getArticles().slice(0, 2);
 ---
-<BaseLayout title="Daily Deploy" description={profile.headline}>
+
+<BaseLayout
+  title="Daily Deploy"
+  description="Daily Deploy — Automated technical publishing, engineering journal, and systems portfolio by SMARTSKA97."
+>
   <section class="hero-grid reveal" aria-labelledby="hero-title">
     <div>
-      <p class="mono badge badge-accent" style="margin: 0 0 0.85rem;">{profile.role}</p>
-      <h1 id="hero-title">{profile.name}</h1>
-      <p class="lead">{profile.headline}</p>
-      <p class="muted" style="max-width: 62ch; margin-bottom: 0;">{profile.bio}</p>
+      <p class="mono badge badge-accent" style="margin: 0 0 0.85rem;">
+        Engineering Portfolio &amp; Journal
+      </p>
+      <h1 id="hero-title">Daily Deploy</h1>
+      <p class="lead"></p>
+      <p class="muted" style="max-width: 62ch; margin-bottom: 0;">
+        Daily build logs, architecture deep dives, and production
+        systems—combining static-first Astro delivery, contract-validated Notion
+        pipelines, and edge-native tooling.
+      </p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="/projects/">Explore Projects</a>
-        <a class="btn" href="/journal/">Engineering Journal</a>
-        <a class="btn" href="/about/">About &amp; Resume</a>
+        <a class="btn btn-primary" href="/projects/">
+          Explore Projects
+        </a>
+        <a class="btn" href="/journal/">
+          Engineering Journal
+        </a>
+        <a class="btn" href="/about/">
+          About &amp; Resume
+        </a>
       </div>
     </div>
 
     <aside class="hero-panel" aria-label="Development statistics">
-      <div class="mono muted" style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.75rem;">
+      <div
+        class="mono muted"
+        style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.75rem;"
+      >
         Engineering Snapshot
       </div>
       <div class="stats-grid reveal-stagger" style="margin: 0;">
@@ -59,7 +80,9 @@ const latestArticles = contentProvider.getArticles().slice(0, 2);
   <section class="section" aria-labelledby="featured-projects-heading">
     <div class="section-header">
       <h2 id="featured-projects-heading">Featured Projects</h2>
-      <a href="/projects/" class="section-link">All projects &rarr;</a>
+      <a href="/projects/" class="section-link">
+        All projects &rarr;
+      </a>
     </div>
     <div class="grid grid-2 reveal-stagger">
       {featuredProjects.map((project) => (
@@ -71,7 +94,9 @@ const latestArticles = contentProvider.getArticles().slice(0, 2);
   <section class="section" aria-labelledby="latest-journal-heading">
     <div class="section-header">
       <h2 id="latest-journal-heading">Daily Engineering Journal</h2>
-      <a href="/journal/" class="section-link">Full timeline &rarr;</a>
+      <a href="/journal/" class="section-link">
+        Full timeline &rarr;
+      </a>
     </div>
     <div class="grid grid-2 reveal-stagger">
       {latestJournal.map((entry) => (
@@ -83,7 +108,9 @@ const latestArticles = contentProvider.getArticles().slice(0, 2);
   <section class="section" aria-labelledby="latest-articles-heading">
     <div class="section-header">
       <h2 id="latest-articles-heading">Technical Articles</h2>
-      <a href="/articles/" class="section-link">All articles &rarr;</a>
+      <a href="/articles/" class="section-link">
+        All articles &rarr;
+      </a>
     </div>
     <div class="grid grid-2 reveal-stagger">
       {latestArticles.map((article) => (

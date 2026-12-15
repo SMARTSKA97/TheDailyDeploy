@@ -258,10 +258,13 @@ export const MOCK_CHANGELOG: ChangelogRelease[] = [
     features: [
       'Responsive desktop, tablet, and mobile grid system with wider 1200px container and split hero snapshot',
       'Minimalist card alignment, subtle staggered entrance animations, reading progress bar, and prefers-reduced-motion support',
+      'Polished public and detail pages (Projects, Journal, Articles, Changelog, Roadmap, 404) with unified headers, breadcrumbs, and empty states',
+      'Updated About page, skills, education, and downloadable resume (/resume.txt) for Subhrajit Karmakar',
       'Enhanced ActivityHeatmap with horizontal scroll container and 5-level intensity legend',
       'Automated GitHub Actions CI & Notion publishing workflows using Cloudflare cf deploy --prebuilt',
     ],
     fixes: [
+      'Restored Daily Deploy branding on the home hero while keeping personal author details on /about/',
       'Disabled unused Astro KV SESSION binding in astro.config.mjs so Cloudflare deploys cleanly without provisioning conflicts',
       'Added parent-page fallback discovery in publish-sync.mjs when NOTION_PUBLICATIONS_DB_ID references a parent page',
       'Ordered CI/publish build steps before build-output tests and synced package-lock.json for npm ci',
