@@ -44,7 +44,10 @@ const selectionScore = story ? extractStorySelectionScore(story.markdown) : null
           <h1 style="margin-top: 0.4rem; margin-bottom: 0.25rem;">{story.title}</h1>
           <p class="mono muted" style="font-size: 0.8rem;">Stable ID: {story.stableId || story.pageId} &middot; Rev {story.revision ?? 1}</p>
         </div>
-        <a class="btn btn-primary" href={`/studio/editor/${story.pageId}/?kind=story`}>Edit Story Narrative</a>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <a class="btn" href={`/api/studio/export/ai-review-zip/?storyId=${story.pageId}`}>Download Story Package (.zip)</a>
+          <a class="btn btn-primary" href={`/studio/editor/${story.pageId}/?kind=story`}>Edit Story Narrative</a>
+        </div>
       </div>
 
       <section class="section" style="margin-top: 1.25rem;">

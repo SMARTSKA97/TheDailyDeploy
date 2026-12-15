@@ -4,6 +4,7 @@ import { getStudioSnapshot } from '../../lib/studio/notion-studio';
 import { getRuntimeEnv } from '../../lib/studio/env';
 import { extractStorySelectionScore, sortPlatformVariants } from '../../lib/studio/story-helpers';
 import { getDiMediaManifestForStudio } from '../../lib/studio/media-studio';
+import { buildStoryExportBundle, buildAiReviewClipboardText } from '../../lib/studio/ai-review-export';
 import { sanitizeMarkdownToHtml, estimateReadingTimeMinutes } from '../../lib/publishing/sanitizer.mjs';
 import { getKolkataWeekWindow, isInKolkataWeek } from '../../lib/studio/week-helpers';
 import type { StudioSession } from '../../lib/studio/auth';
@@ -108,6 +109,9 @@ const rawVariants = [
 
 const variants = sortPlatformVariants(rawVariants);
 const selectionScore = story ? extractStorySelectionScore(story.markdown) : null;
+const aiClipboardText = story
+  ? buildAiReviewClipboardText(buildStoryExportBundle(snapshot, story, diMedia))
+  : '';
 
 const linkedinCount = snapshot.calendar.filter((c) => c.platform === 'LinkedIn' && c.status === 'Scheduled').length;
 const xCount = snapshot.calendar.filter((c) => c.platform === 'X' && c.status === 'Scheduled').length;
@@ -191,6 +195,9 @@ const webReadyCount = snapshot.publications.filter((p) => p.status === 'Availabl
         </div>
         <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
           {idx > 0 && <a class="btn" href={`/studio/review/?scope=${scope}&step=${idx - 1}`}>&larr; Previous</a>}
+          <button type="button" id="copy-ai-review-btn" class="btn" data-ai-text={aiClipboardText}>Copy for AI Review</button>
+          <a class="btn" href={`/api/studio/export/ai-review-zip/?storyId=${story.pageId}`}>Download Story Package</a>
+          <a class="btn" href="/api/studio/export/ai-review-zip/">Download Weekly Package</a>
           <button type="button" id="review-later-btn" class="btn" data-story-id={story.pageId}>Review Later</button>
           <button type="button" id="mark-reviewed-btn" class="btn btn-primary" data-story-id={story.pageId}>Mark Reviewed</button>
           {idx < stories.length - 1 && <a class="btn" href={`/studio/review/?scope=${scope}&step=${idx + 1}`}>Skip / Next &rarr;</a>}
@@ -370,15 +377,38 @@ const webReadyCount = snapshot.publications.filter((p) => p.status === 'Availabl
 
         {linkedJournal.length > 0 && (
           <div style="margin-top: 1rem;">
-            <strong class="mono" style="font-size: 0.82rem;">Technical Claims / Journal Entries ({linkedJournal.length})</strong>
-            <ul style="margin: 0.4rem 0 0; padding-left: 1.25rem; font-size: 0.86rem;">
+            <strong class="mono" style="font-size: 0.82rem;">Technical Claims &amp; Editorial Feedback ({linkedJournal.length})</strong>
+            <div style="display: flex; flex-direction: column; gap: 0.65rem; margin-top: 0.5rem;">
               {linkedJournal.map((j) => (
-                <li>
-                  {j.title} <span class="badge">{j.status}</span>
-                  <a href={`/studio/editor/${j.pageId}/?kind=journal`} class="mono" style="margin-left: 0.4rem;">Confirm &rarr;</a>
-                </li>
+                <form
+                  class="card journal-feedback-form"
+                  style="padding: 0.75rem; background: var(--bg-subtle);"
+                  data-page-id={j.pageId}
+                  data-last-edited={j.lastEdited}
+                >
+                  <div style="display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;">
+                    <span>{j.title}</span>
+                    <span class="badge">{j.status}</span>
+                  </div>
+                  <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap;">
+                    <input
+                      type="text"
+                      class="search-input jf-notes"
+                      value={j.notes || ''}
+                      placeholder="Add editorial feedback or confirmation note..."
+                      style="flex: 1 1 220px; font-size: 0.84rem;"
+                    />
+                    <select class="search-input jf-status" style="flex: 0 1 170px; font-size: 0.84rem;">
+                      <option value="Backlog" selected={j.status === 'Backlog'}>Backlog</option>
+                      <option value="Needs Confirmation" selected={j.status === 'Needs Confirmation'}>Needs Confirmation</option>
+                      <option value="Confirmed" selected={j.status === 'Confirmed'}>Confirmed</option>
+                    </select>
+                    <button type="submit" class="btn" style="padding: 0.3rem 0.65rem; font-size: 0.8rem;">Save Feedback</button>
+                    <span class="mono muted jf-msg" style="font-size: 0.78rem; align-self: center;"></span>
+                  </div>
+                </form>
               ))}
-            </ul>
+            </div>
           </div>
         )}
       </section>
@@ -411,6 +441,19 @@ const webReadyCount = snapshot.publications.filter((p) => p.status === 'Availabl
           });
         });
       });
+
+      // Copy for AI Review
+      var copyAiBtn = document.getElementById('copy-ai-review-btn');
+      if (copyAiBtn) {
+        copyAiBtn.addEventListener('click', async function () {
+          try {
+            await navigator.clipboard.writeText(copyAiBtn.getAttribute('data-ai-text') || '');
+            var orig = copyAiBtn.textContent;
+            copyAiBtn.textContent = 'Copied AI Brief!';
+            setTimeout(function () { copyAiBtn.textContent = orig; }, 1600);
+          } catch (e) {}
+        });
+      }
 
       // Copy body from textarea
       document.querySelectorAll('.copy-variant-btn').forEach(function (btn) {
@@ -469,6 +512,33 @@ const webReadyCount = snapshot.publications.filter((p) => p.status === 'Availabl
             form.setAttribute('data-revision', String(data.page.revision ?? 1));
           }
           if (msg) msg.textContent = 'Saved & Confirmed (Rev ' + (data.page?.revision ?? '?') + ')';
+        });
+      });
+
+      // Editorial feedback write-back on Development Journal claims
+      document.querySelectorAll('.journal-feedback-form').forEach(function (jForm) {
+        jForm.addEventListener('submit', async function (e) {
+          e.preventDefault();
+          var msg = jForm.querySelector('.jf-msg');
+          if (msg) msg.textContent = 'Saving...';
+          var res = await fetch('/api/studio/pages/update/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+            body: JSON.stringify({
+              pageId: jForm.getAttribute('data-page-id'),
+              kind: 'journal',
+              expectedLastEdited: jForm.getAttribute('data-last-edited'),
+              notes: jForm.querySelector('.jf-notes').value,
+              status: jForm.querySelector('.jf-status').value,
+            }),
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok) {
+            if (msg) msg.textContent = data.error || 'Save failed';
+            return;
+          }
+          if (data.page) jForm.setAttribute('data-last-edited', data.page.lastEdited);
+          if (msg) msg.textContent = 'Saved';
         });
       });
 

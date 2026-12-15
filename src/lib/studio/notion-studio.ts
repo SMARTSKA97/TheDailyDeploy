@@ -29,6 +29,17 @@ export interface StudioSnapshot {
   publications: any[];
   media: any[];
   analytics: any[];
+  rehearsal: {
+    calendar: any[];
+    publications: any[];
+    media: any[];
+  };
+  weeklyReports: Array<{
+    pageId: string;
+    title: string;
+    synthetic: boolean;
+    report: Record<string, any>;
+  }>;
   metrics: {
     upcoming7Days: number;
     draftsNeedingReview: number;
@@ -242,6 +253,8 @@ export async function getStudioSnapshot(options: {
       publications: [],
       media: [],
       analytics: [],
+      rehearsal: { calendar: [], publications: [], media: [] },
+      weeklyReports: [],
       metrics: emptyMetrics,
     };
   }
@@ -268,6 +281,7 @@ export async function getStudioSnapshot(options: {
       ]);
 
     const filterReal = (rows: any[]) => rows.map(simplifyPage).filter((r) => !r.synthetic);
+    const filterSynthetic = (rows: any[]) => rows.map(simplifyPage).filter((r) => r.synthetic);
 
     const projects = filterReal(projectsRaw);
     const journal = filterReal(journalRaw);
@@ -276,6 +290,31 @@ export async function getStudioSnapshot(options: {
     const publications = filterReal(publicationsRaw);
     const media = filterReal(mediaRaw);
     const analytics = filterReal(analyticsRaw);
+
+    const rehearsal = {
+      calendar: filterSynthetic(calendarRaw),
+      publications: filterSynthetic(publicationsRaw),
+      media: filterSynthetic(mediaRaw),
+    };
+
+    const weeklyReports: StudioSnapshot['weeklyReports'] = [];
+    for (const j of [...journal, ...filterSynthetic(journalRaw)]) {
+      if (!j.notes || !j.notes.includes('"weekly/v1"')) continue;
+      try {
+        const parsed = JSON.parse(j.notes);
+        if (parsed && parsed.kind === 'weekly/v1') {
+          weeklyReports.push({
+            pageId: j.pageId,
+            title: j.title,
+            synthetic: Boolean(j.synthetic || parsed.isolated || parsed.rehearsal),
+            report: parsed,
+          });
+        }
+      } catch {
+        // Ignore non-JSON notes
+      }
+    }
+    weeklyReports.sort((a, b) => Date.parse(b.report.at || '') - Date.parse(a.report.at || ''));
 
     // Map project pageId -> name and journal pageId -> project pageId
     const projectMap = new Map(projects.map((p) => [p.pageId, p.title]));
@@ -343,6 +382,8 @@ export async function getStudioSnapshot(options: {
       publications,
       media,
       analytics,
+      rehearsal,
+      weeklyReports,
       metrics: {
         upcoming7Days,
         draftsNeedingReview,
@@ -382,6 +423,8 @@ export async function getStudioSnapshot(options: {
       publications: [],
       media: [],
       analytics: [],
+      rehearsal: { calendar: [], publications: [], media: [] },
+      weeklyReports: [],
       metrics: emptyMetrics,
     };
   }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isExpiringUrlStale, fetchNotionPageAttachment } from '../src/lib/studio/notion-media-proxy.ts';
+import { isExpiringUrlStale, isTrustedNotionStorageUrl, fetchNotionPageAttachment } from '../src/lib/studio/notion-media-proxy.ts';
+import { buildZipArchive } from '../src/lib/studio/zip.ts';
 
 const MEDIA_PAGE_ID = '33333333-3333-4333-8333-333333333333';
 
@@ -27,7 +28,6 @@ test('fetchNotionPageAttachment refreshes expired Notion S3 URL and streams byte
             {
               type: 'file',
               file: {
-                type: 'file',
                 file: {
                   url: `https://prod-files-secure.s3.us-west-2.amazonaws.com/signed-${blockQueries}.png?X-Amz-Signature=secret`,
                   expiry_time: blockQueries === 1 ? '2026-12-15T16:10:00Z' : '2026-12-15T17:10:00Z',
@@ -65,4 +65,25 @@ test('fetchNotionPageAttachment refreshes expired Notion S3 URL and streams byte
   assert.equal(res2.ok, true);
   assert.equal(res2.refreshed, true);
   assert.equal(blockQueries, 2);
+});
+
+test('isTrustedNotionStorageUrl and buildZipArchive enforce security and valid PKZIP structure', () => {
+  assert.equal(isTrustedNotionStorageUrl('https://prod-files-secure.s3.us-west-2.amazonaws.com/a.png'), true);
+  assert.equal(isTrustedNotionStorageUrl('http://prod-files-secure.s3.us-west-2.amazonaws.com/a.png'), false);
+  assert.equal(isTrustedNotionStorageUrl('https://evil.example.com/a.png'), false);
+
+  const zip = buildZipArchive([
+    { name: 'manifest.json', data: '{"ok":true}\n' },
+    { name: 'social/linkedin/post.md', data: '# Hello\n' },
+  ]);
+  // Verify PK\x03\x04 local header and PK\x05\x06 EOCD signature
+  assert.equal(zip[0], 0x50);
+  assert.equal(zip[1], 0x4b);
+  assert.equal(zip[2], 0x03);
+  assert.equal(zip[3], 0x04);
+  const eocdOffset = zip.length - 22;
+  assert.equal(zip[eocdOffset], 0x50);
+  assert.equal(zip[eocdOffset + 1], 0x4b);
+  assert.equal(zip[eocdOffset + 2], 0x05);
+  assert.equal(zip[eocdOffset + 3], 0x06);
 });

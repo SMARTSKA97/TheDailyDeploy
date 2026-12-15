@@ -827,6 +827,22 @@ export const MOCK_JOURNAL_ENTRIES: JournalEntry[] = [
 
 export const MOCK_CHANGELOG: ChangelogRelease[] = [
   {
+    version: '2.6.0',
+    date: '2026-12-15',
+    projectSlug: 'daily-deploy-web',
+    projectName: 'Daily Deploy Web',
+    summary: 'Higher-quality engineering stories, richer visual diagrams, and more consistent weekly updates.',
+    features: [
+      'Improved article polish and clarity so engineering stories read smoothly from problem to outcome',
+      'Added support for richer visual diagrams, screenshots, and walkthrough animations alongside technical posts',
+      'Streamlined the weekly publishing workflow to deliver fresh project updates more consistently',
+    ],
+    fixes: [
+      'Strengthened content checks so only finished, verified articles and images appear on the public site',
+    ],
+    isSyntheticMock: true,
+  },
+  {
     version: '2.5.0',
     date: '2026-12-15',
     projectSlug: 'daily-deploy-web',

@@ -17,13 +17,16 @@ export const GET: APIRoute = async ({ params, url, request }) => {
   }
 
   const isDownload = url.searchParams.get('download') === '1';
+  const disposition = isDownload
+    ? `attachment; filename="${res.filename || 'attachment'}"`
+    : 'inline';
   return new Response(res.data, {
     status: 200,
     headers: {
       'Content-Type': res.contentType || 'application/octet-stream',
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
       'X-Content-Type-Options': 'nosniff',
-      ...(isDownload ? { 'Content-Disposition': `attachment; filename="${res.filename || 'attachment'}"` } : {}),
+      'Content-Disposition': disposition,
     },
   });
 };
