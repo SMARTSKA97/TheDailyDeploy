@@ -41,6 +41,7 @@ jobs:
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_PUBLICATIONS_DB_ID: ${{ secrets.NOTION_PUBLICATIONS_DB_ID }}
+          NOTION_PARENT_PAGE_ID: ${{ secrets.NOTION_PARENT_PAGE_ID }}
           ALLOWED_MEDIA_HOSTS: ${{ vars.ALLOWED_MEDIA_HOSTS }}
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
@@ -49,13 +50,13 @@ jobs:
             node scripts/publish-sync.mjs
           fi
 
-      - name: Run tests
-        run: npm test
-
       - name: Build static site
         env:
           SITE_URL: ${{ vars.SITE_URL }}
         run: npm run build
+
+      - name: Run tests
+        run: npm test
 
       - name: Verify static build artifacts
         run: npm run verify-deploy

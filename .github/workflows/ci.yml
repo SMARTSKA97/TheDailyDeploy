@@ -24,14 +24,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run automated tests
-        run: npm test
-
       - name: Dry-run fixture sync
         run: npm run sync:fixtures
 
       - name: Build static site
         run: npm run build
+
+      - name: Run automated tests
+        run: npm test
 
       - name: Verify build artifacts and secret isolation
         run: npm run verify-deploy

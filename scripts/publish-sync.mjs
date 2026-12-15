@@ -44,7 +44,22 @@ async function main() {
       publicationsDbId,
     });
 
-    const availablePages = await notionClient.queryPublicationsByStatus('Available to Deploy');
+    let availablePages;
+    try {
+      availablePages = await notionClient.queryPublicationsByStatus('Available to Deploy');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('is a page, not a database')) {
+        publicationsDbId = await discoverPublicationsDbId(notionToken, publicationsDbId);
+        notionClient = new NotionPublisherClient({
+          token: notionToken,
+          publicationsDbId,
+        });
+        availablePages = await notionClient.queryPublicationsByStatus('Available to Deploy');
+      } else {
+        throw err;
+      }
+    }
     for (const page of availablePages) {
       candidates.push(await notionClient.mapPublicationPageToCandidate(page));
     }
