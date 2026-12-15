@@ -153,6 +153,7 @@ function studioDevBridgePlugin() {
 export default defineConfig({
   site,
   output: 'static',
+  session: false,
   adapter: cloudflare({
     imageService: 'compile',
   }),
