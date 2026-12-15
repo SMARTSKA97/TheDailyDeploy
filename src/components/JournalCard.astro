@@ -18,21 +18,23 @@ const dateLabel = new Date(entry.developedAt).toLocaleDateString('en-US', {
   data-search={`${entry.title} ${entry.summary} ${entry.tags.join(' ')}`.toLowerCase()}
   data-tags={entry.tags.join(',').toLowerCase()}
 >
-  <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;">
+  <div class="card-meta">
     <span class="mono muted">{dateLabel} &middot; {entry.readingTimeMinutes} min read</span>
     {entry.source === 'notion-published' && (
       <span class="badge badge-accent">Notion Published</span>
     )}
   </div>
-  <h3 style="margin-top: 0.4rem;">
+  <h3 class="card-title">
     <a href={`/journal/${entry.slug}/`}>{entry.title}</a>
   </h3>
-  <p class="muted" style="margin: 0; font-size: 0.92rem;">{entry.summary}</p>
+  <p class="card-desc">{entry.summary}</p>
   {entry.tags.length > 0 && (
-    <div class="badge-row">
-      {entry.tags.map((tag) => (
-        <span class="badge">#{tag}</span>
-      ))}
+    <div class="card-footer">
+      <div class="badge-row">
+        {entry.tags.map((tag) => (
+          <span class="badge">#{tag}</span>
+        ))}
+      </div>
     </div>
   )}
 </article>

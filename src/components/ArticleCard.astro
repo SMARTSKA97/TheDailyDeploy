@@ -18,14 +18,18 @@ const dateLabel = new Date(article.publishedAt).toLocaleDateString('en-US', {
   data-search={`${article.title} ${article.description} ${article.tags.join(' ')}`.toLowerCase()}
   data-tags={article.tags.join(',').toLowerCase()}
 >
-  <div class="mono muted">{dateLabel} &middot; {article.readingTimeMinutes} min read</div>
-  <h3 style="margin-top: 0.4rem;">
+  <div class="card-meta">
+    <span class="mono muted">{dateLabel} &middot; {article.readingTimeMinutes} min read</span>
+  </div>
+  <h3 class="card-title">
     <a href={`/articles/${article.slug}/`}>{article.title}</a>
   </h3>
-  <p class="muted" style="margin: 0; font-size: 0.92rem;">{article.description}</p>
-  <div class="badge-row">
-    {article.tags.map((tag) => (
-      <span class="badge">{tag}</span>
-    ))}
+  <p class="card-desc">{article.description}</p>
+  <div class="card-footer">
+    <div class="badge-row">
+      {article.tags.map((tag) => (
+        <span class="badge">{tag}</span>
+      ))}
+    </div>
   </div>
 </article>

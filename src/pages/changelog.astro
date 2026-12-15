@@ -8,7 +8,7 @@ const releases = contentProvider.getChangelog();
   <h1>Changelog &amp; Release History</h1>
   <p class="lead">Tracked feature releases, security hardening, and bug fixes across active projects.</p>
 
-  <div class="timeline" style="margin-top: 2rem;">
+  <div class="timeline reveal-stagger" style="margin-top: 2rem;">
     {releases.map((rel) => (
       <article class="timeline-item card">
         <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem;">

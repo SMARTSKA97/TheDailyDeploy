@@ -14,46 +14,54 @@ const latestJournal = contentProvider.getJournalEntries().slice(0, 4);
 const latestArticles = contentProvider.getArticles().slice(0, 2);
 ---
 <BaseLayout title="Daily Deploy" description={profile.headline}>
-  <section aria-labelledby="hero-title">
-    <p class="mono badge badge-accent" style="margin-bottom: 0.75rem;">{profile.role}</p>
-    <h1 id="hero-title">{profile.name}</h1>
-    <p class="lead">{profile.headline}</p>
-    <p class="muted" style="max-width: 68ch;">{profile.bio}</p>
-    <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.25rem;">
-      <a class="btn btn-primary" href="/projects/">Explore Projects</a>
-      <a class="btn" href="/journal/">Engineering Journal</a>
-      <a class="btn" href="/about/">About &amp; Resume</a>
+  <section class="hero-grid reveal" aria-labelledby="hero-title">
+    <div>
+      <p class="mono badge badge-accent" style="margin: 0 0 0.85rem;">{profile.role}</p>
+      <h1 id="hero-title">{profile.name}</h1>
+      <p class="lead">{profile.headline}</p>
+      <p class="muted" style="max-width: 62ch; margin-bottom: 0;">{profile.bio}</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="/projects/">Explore Projects</a>
+        <a class="btn" href="/journal/">Engineering Journal</a>
+        <a class="btn" href="/about/">About &amp; Resume</a>
+      </div>
     </div>
+
+    <aside class="hero-panel" aria-label="Development statistics">
+      <div class="mono muted" style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.75rem;">
+        Engineering Snapshot
+      </div>
+      <div class="stats-grid reveal-stagger" style="margin: 0;">
+        <div class="stat-box">
+          <div class="stat-value">{stats.activeProjects}</div>
+          <div class="stat-label">Active Projects</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value">{stats.totalJournalEntries}</div>
+          <div class="stat-label">Journal Entries</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value">{stats.totalArticles}</div>
+          <div class="stat-label">Technical Articles</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value">{stats.totalReleases}</div>
+          <div class="stat-label">Tracked Releases</div>
+        </div>
+      </div>
+    </aside>
   </section>
 
-  <section class="section" aria-label="Development statistics">
-    <div class="stats-grid">
-      <div class="stat-box">
-        <div class="stat-value">{stats.activeProjects}</div>
-        <div class="stat-label">Active Projects</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-value">{stats.totalJournalEntries}</div>
-        <div class="stat-label">Journal Entries</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-value">{stats.totalArticles}</div>
-        <div class="stat-label">Technical Articles</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-value">{stats.totalReleases}</div>
-        <div class="stat-label">Tracked Releases</div>
-      </div>
-    </div>
+  <section class="section" aria-label="Development activity">
     <ActivityHeatmap days={heatmap} />
   </section>
 
   <section class="section" aria-labelledby="featured-projects-heading">
     <div class="section-header">
       <h2 id="featured-projects-heading">Featured Projects</h2>
-      <a href="/projects/" class="mono">All projects &rarr;</a>
+      <a href="/projects/" class="section-link">All projects &rarr;</a>
     </div>
-    <div class="grid grid-2">
+    <div class="grid grid-2 reveal-stagger">
       {featuredProjects.map((project) => (
         <ProjectCard project={project} />
       ))}
@@ -63,9 +71,9 @@ const latestArticles = contentProvider.getArticles().slice(0, 2);
   <section class="section" aria-labelledby="latest-journal-heading">
     <div class="section-header">
       <h2 id="latest-journal-heading">Daily Engineering Journal</h2>
-      <a href="/journal/" class="mono">Full timeline &rarr;</a>
+      <a href="/journal/" class="section-link">Full timeline &rarr;</a>
     </div>
-    <div class="grid grid-2">
+    <div class="grid grid-2 reveal-stagger">
       {latestJournal.map((entry) => (
         <JournalCard entry={entry} />
       ))}
@@ -75,9 +83,9 @@ const latestArticles = contentProvider.getArticles().slice(0, 2);
   <section class="section" aria-labelledby="latest-articles-heading">
     <div class="section-header">
       <h2 id="latest-articles-heading">Technical Articles</h2>
-      <a href="/articles/" class="mono">All articles &rarr;</a>
+      <a href="/articles/" class="section-link">All articles &rarr;</a>
     </div>
-    <div class="grid grid-2">
+    <div class="grid grid-2 reveal-stagger">
       {latestArticles.map((article) => (
         <ArticleCard article={article} />
       ))}

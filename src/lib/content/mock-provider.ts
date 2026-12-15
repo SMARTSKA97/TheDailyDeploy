@@ -252,6 +252,25 @@ export const MOCK_JOURNAL_ENTRIES: JournalEntry[] = [
 
 export const MOCK_CHANGELOG: ChangelogRelease[] = [
   {
+    version: '2.0.0',
+    date: '2026-12-15',
+    projectSlug: 'daily-deploy-web',
+    projectName: 'Daily Deploy Web',
+    summary: 'Responsive minimalist UI overhaul, Cloudflare Build Output v1 deployment pipeline, and CI hardening.',
+    features: [
+      'Responsive desktop, tablet, and mobile grid system with wider 1200px container and split hero snapshot',
+      'Minimalist card alignment, subtle staggered entrance animations, reading progress bar, and prefers-reduced-motion support',
+      'Enhanced ActivityHeatmap with horizontal scroll container and 5-level intensity legend',
+      'Automated GitHub Actions CI & Notion publishing workflows using Cloudflare cf deploy --prebuilt',
+    ],
+    fixes: [
+      'Disabled unused Astro KV SESSION binding in astro.config.mjs so Cloudflare deploys cleanly without provisioning conflicts',
+      'Added parent-page fallback discovery in publish-sync.mjs when NOTION_PUBLICATIONS_DB_ID references a parent page',
+      'Ordered CI/publish build steps before build-output tests and synced package-lock.json for npm ci',
+    ],
+    isSyntheticMock: true,
+  },
+  {
     version: '1.0.0',
     date: '2026-12-13',
     projectSlug: 'daily-deploy-web',
