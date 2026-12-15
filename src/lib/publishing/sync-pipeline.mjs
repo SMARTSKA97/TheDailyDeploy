@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateCandidate, projectToPublic } from './contract.mjs';
-import { syncMediaAssets } from './media-sync.mjs';
+import { syncMediaAssets, promoteStagedMedia, cleanupStagedMedia } from './media-sync.mjs';
+import { computeCandidateSnapshotHash } from './notion-client.mjs';
 import {
   loadManifest,
   saveManifest,
+  writePendingRelease,
   isClaimCompleted,
   upsertPublishedEntry,
   unpublishEntry,
@@ -56,6 +58,7 @@ export async function runSyncPipeline(params) {
   } = params;
 
   const manifest = loadManifest(dataDir);
+  const unpublishedSlugs = [];
   const report = {
     dryRun,
     timestamp: now.toISOString(),
@@ -69,8 +72,10 @@ export async function runSyncPipeline(params) {
   // 1. Process explicit unpublishing for Archived rows
   for (const archivedId of archivedIds) {
     if (manifest.entries[archivedId]) {
+      const archivedSlug = manifest.entries[archivedId].slug;
       if (!dryRun) {
         unpublishEntry(manifest, archivedId, dataDir, now);
+        if (archivedSlug) unpublishedSlugs.push(archivedSlug);
       }
       report.unpublished.push(archivedId);
     }
@@ -99,14 +104,41 @@ export async function runSyncPipeline(params) {
       continue;
     }
 
+    const stageDir = !dryRun
+      ? path.join(mediaDir || path.join(process.cwd(), 'public', 'media', 'publications'), '.staging')
+      : null;
+
     try {
-      // Sync media assets (dry-run validates URLs without downloading)
-      const mediaMeta = await syncMediaAssets(projection.record.id, projection.record.media, {
+      // Stage media assets first (dry-run validates URLs without downloading)
+      const stagedMedia = await syncMediaAssets(projection.record.id, projection.record.media, {
         dryRun,
         mediaDir,
+        stageDir,
         allowedMediaHosts,
         fetchImpl,
       });
+
+      if (!dryRun) {
+        // Recheck full snapshot & dependencies immediately before claiming in Notion
+        if (notionClient && notionPageId) {
+          const snapshotHash = computeCandidateSnapshotHash(candidate);
+          const claim = await notionClient.recheckAndClaim(
+            notionPageId,
+            candidate.revision,
+            snapshotHash,
+            now,
+          );
+          if (!claim.claimed) {
+            cleanupStagedMedia(path.join(stageDir, projection.record.id));
+            report.rejected.push({ id, revision, slug: candidate.slug, errors: [claim.reason] });
+            continue;
+          }
+        }
+      }
+
+      const mediaMeta = !dryRun
+        ? promoteStagedMedia(projection.record.id, stagedMedia, mediaDir)
+        : stagedMedia;
 
       // Rewrite media URLs in public record to durable local path when mirrored
       const publicRecord = {
@@ -120,15 +152,6 @@ export async function runSyncPipeline(params) {
       };
 
       if (!dryRun) {
-        // Recheck immediately before claiming in Notion
-        if (notionClient && notionPageId) {
-          const claim = await notionClient.recheckAndClaim(notionPageId, candidate.revision);
-          if (!claim.claimed) {
-            report.rejected.push({ id, revision, slug: candidate.slug, errors: [claim.reason] });
-            continue;
-          }
-        }
-
         upsertPublishedEntry(manifest, publicRecord, {
           status: notionClient ? 'Deploying' : 'Published',
           notionPageId,
@@ -146,6 +169,9 @@ export async function runSyncPipeline(params) {
         mediaCount: publicRecord.media.length,
       });
     } catch (err) {
+      if (stageDir) {
+        cleanupStagedMedia(path.join(stageDir, projection.record.id));
+      }
       report.errors.push({
         id,
         revision,
@@ -157,6 +183,17 @@ export async function runSyncPipeline(params) {
 
   if (!dryRun) {
     saveManifest(manifest, dataDir);
+    const deployingEntries = Object.values(manifest.entries)
+      .filter((e) => e.status === 'Deploying')
+      .map((e) => ({ id: e.id, revision: e.revision, slug: e.slug, contentHash: e.contentHash }));
+    writePendingRelease(
+      {
+        timestamp: now.toISOString(),
+        deployingEntries,
+        unpublishedSlugs,
+      },
+      dataDir,
+    );
   }
 
   return report;

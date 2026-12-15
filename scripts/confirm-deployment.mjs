@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import { NotionPublisherClient } from '../src/lib/publishing/notion-client.mjs';
-import { loadManifest, saveManifest, confirmDeployingEntries } from '../src/lib/publishing/manifest.mjs';
+import {
+  loadManifest,
+  saveManifest,
+  confirmDeployingEntries,
+  loadDeployReceipt,
+} from '../src/lib/publishing/manifest.mjs';
 
 if (fs.existsSync('.env') && typeof process.loadEnvFile === 'function') {
   try {
@@ -57,6 +62,19 @@ async function main() {
   }
 
   if (!dryRun) {
+    const receipt = loadDeployReceipt();
+    if (!receipt || !Array.isArray(receipt.verifiedEntries)) {
+      throw new Error('Refusing to confirm Published: missing deploy-receipt.json from live verification');
+    }
+    const verifiedSet = new Set(receipt.verifiedEntries.map((e) => `${e.id}:${e.revision}`));
+    for (const entry of deploying) {
+      if (!verifiedSet.has(`${entry.id}:${entry.revision}`)) {
+        throw new Error(
+          `Refusing to confirm Published: live deploy receipt missing verified entry ${entry.id}:${entry.revision}`,
+        );
+      }
+    }
+
     for (const entry of deploying) {
       if (notionClient && entry.notionPageId) {
         await notionClient.markPublished(entry.notionPageId, nowIso, entry.publishedAt || nowIso);

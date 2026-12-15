@@ -1,4 +1,23 @@
+import crypto from 'node:crypto';
 import { SUPPORTED_CONTRACT_VERSION, validateMediaUrl } from './contract.mjs';
+
+export function computeCandidateSnapshotHash(candidate) {
+  const canonical = {
+    version: candidate?.version ?? null,
+    id: candidate?.id ?? null,
+    revision: candidate?.revision ?? null,
+    slug: candidate?.slug ?? null,
+    title: candidate?.title ?? null,
+    markdown: candidate?.markdown ?? null,
+    developedAt: candidate?.developedAt ?? null,
+    dueAt: candidate?.dueAt ?? null,
+    platform: candidate?.platform ?? null,
+    media: Array.isArray(candidate?.media)
+      ? candidate.media.map((m) => ({ id: m.id, url: m.url, alt: m.alt }))
+      : [],
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
 
 const NOTION_API_BASE = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2022-06-28';
@@ -230,9 +249,10 @@ export class NotionPublisherClient {
   }
 
   /**
-   * Rechecks the Notion row immediately before claiming and transitions Available to Deploy -> Deploying.
+   * Rechecks the Notion row and all linked dependencies immediately before claiming,
+   * then transitions Available to Deploy -> Deploying.
    */
-  async recheckAndClaim(pageId, expectedRevision) {
+  async recheckAndClaim(pageId, expectedRevision, expectedSnapshotHash = null, now = new Date()) {
     const fresh = await this.getPage(pageId);
     const props = fresh.properties || {};
     const status = getSelectName(props['Status']);
@@ -249,6 +269,18 @@ export class NotionPublisherClient {
       approvedRevision !== expectedRevision
     ) {
       return { claimed: false, reason: 'Pre-claim recheck failed (state or approval changed)' };
+    }
+
+    if (expectedSnapshotHash) {
+      const remapped = await this.mapPublicationPageToCandidate(fresh);
+      const dueMs = remapped.candidate.dueAt ? Date.parse(remapped.candidate.dueAt) : Number.NaN;
+      if (Number.isNaN(dueMs) || dueMs > now.getTime()) {
+        return { claimed: false, reason: 'Pre-claim recheck failed (publication is not due)' };
+      }
+      const freshHash = computeCandidateSnapshotHash(remapped.candidate);
+      if (freshHash !== expectedSnapshotHash) {
+        return { claimed: false, reason: 'Pre-claim recheck failed (content or linked media snapshot changed)' };
+      }
     }
 
     await this.request(`/pages/${pageId}`, {

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadManifest, loadPendingRelease, writeDeployReceipt } from '../src/lib/publishing/manifest.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -108,7 +109,54 @@ async function verifyLiveUrl(baseUrl) {
     }
   }
 
-  console.log(`Live deployment verification passed for ${paths.length} endpoints at ${normalized}.`);
+  const manifest = loadManifest();
+  const pending = loadPendingRelease();
+  const deployingEntries = Object.values(manifest.entries).filter((e) => e.status === 'Deploying');
+  const verifiedEntries = [];
+
+  for (const entry of deployingEntries) {
+    const entryUrl = `${normalized}/journal/${entry.slug}/`;
+    const res = await fetch(entryUrl);
+    if (!res.ok) {
+      throw new Error(`Live verification failed for deploying entry ${entryUrl}: HTTP ${res.status}`);
+    }
+    const html = await res.text();
+    const expectedIdMarker = `data-entry-id="${entry.id}"`;
+    const expectedRevMarker = `data-revision="${entry.revision}"`;
+    if (!html.includes(expectedIdMarker) || !html.includes(expectedRevMarker)) {
+      throw new Error(
+        `Live verification failed for ${entryUrl}: expected ${expectedIdMarker} and ${expectedRevMarker} not found in deployed HTML`,
+      );
+    }
+    verifiedEntries.push({
+      id: entry.id,
+      revision: entry.revision,
+      slug: entry.slug,
+      contentHash: entry.contentHash,
+    });
+  }
+
+  const unpublishedSlugs = Array.isArray(pending?.unpublishedSlugs) ? pending.unpublishedSlugs : [];
+  const verifiedUnpublished = [];
+  for (const slug of unpublishedSlugs) {
+    const removedUrl = `${normalized}/journal/${slug}/`;
+    const res = await fetch(removedUrl);
+    if (res.status !== 404 && res.status !== 410) {
+      throw new Error(`Live verification failed: unpublished route ${removedUrl} still returned HTTP ${res.status}`);
+    }
+    verifiedUnpublished.push(slug);
+  }
+
+  writeDeployReceipt({
+    url: normalized,
+    verifiedAt: new Date().toISOString(),
+    verifiedEntries,
+    verifiedUnpublished,
+  });
+
+  console.log(
+    `Live deployment verification passed for ${paths.length} endpoints + ${verifiedEntries.length} deploying entries at ${normalized}.`,
+  );
 }
 
 async function main() {

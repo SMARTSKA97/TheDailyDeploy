@@ -250,6 +250,25 @@ export const MOCK_JOURNAL_ENTRIES: JournalEntry[] = [
 
 export const MOCK_CHANGELOG: ChangelogRelease[] = [
   {
+    version: '2.1.0',
+    date: '2026-12-15',
+    projectSlug: 'daily-deploy-web',
+    projectName: 'Daily Deploy Web',
+    summary: 'Phase 0 safety & publishing integrity hardening (DD-01 through DD-07, DD-11).',
+    features: [
+      'Added run-scoped deployment receipts (pending-release.json & deploy-receipt.json) verifying live entry IDs, revisions, and 404/410 unpublishes before Notion confirmation',
+      'Bound Notion pre-claim rechecks to a canonical SHA-256 content and linked-media snapshot hash',
+      'Added atomic manifest/entry writes and staged media promotion so rejected claims never leak assets into public/media/publications/',
+    ],
+    fixes: [
+      'Secured /__studio/* and /__preview/refresh dev bridge with per-launch CSPRNG secret, loopback Host/Origin checks, no-store headers, and 256 KB body limits',
+      'Gated non-dry-run Notion mutations in publish.yml and publish-sync.mjs behind ENABLE_PRODUCTION_DEPLOY=true',
+      'Hardened media sync with MIME allowlist, incremental 10 MB stream cap, magic-byte signature checks, SVG sanitization, and expanded private IP blocking',
+      'Fixed parseCookies() in auth.ts to fail closed on malformed percent-encoding instead of throwing URIError',
+    ],
+    isSyntheticMock: true,
+  },
+  {
     version: '2.0.0',
     date: '2026-12-15',
     projectSlug: 'daily-deploy-web',

@@ -31,6 +31,11 @@ async function main() {
     process.exit(1);
   }
 
+  if (!dryRun && process.env.CI === 'true' && process.env.ENABLE_PRODUCTION_DEPLOY !== 'true') {
+    console.error('Refusing non-dry-run sync in CI when ENABLE_PRODUCTION_DEPLOY is not "true".');
+    process.exit(1);
+  }
+
   let candidates = [];
   let archivedIds = [];
   let notionClient = null;

@@ -34,7 +34,12 @@ function parseCookies(cookieHeader: string | null): Record<string, string> {
     if (idx === -1) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (key) out[key] = decodeURIComponent(val);
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      // Fail closed on malformed percent-encoding instead of throwing URIError
+    }
   }
   return out;
 }

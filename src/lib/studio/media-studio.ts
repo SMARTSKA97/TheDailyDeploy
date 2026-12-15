@@ -70,7 +70,10 @@ export async function getDiMediaManifestForStudio(devOrigin?: string): Promise<D
   if (direct.length > 0) return direct;
   if (import.meta.env?.DEV && devOrigin && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(devOrigin)) {
     try {
-      const res = await fetch(`${devOrigin}/__studio/di-media`);
+      const bridgeSecret = typeof process !== 'undefined' ? process.env?.DD_DEV_BRIDGE_SECRET : undefined;
+      const res = await fetch(`${devOrigin}/__studio/di-media`, {
+        headers: bridgeSecret ? { 'X-DD-Bridge-Secret': bridgeSecret } : {},
+      });
       if (res.ok) return (await res.json()) as DiMediaManifestEntry[];
     } catch {
       return [];

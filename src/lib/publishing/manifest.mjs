@@ -33,11 +33,20 @@ export function createEmptyManifest() {
   };
 }
 
+export function atomicWriteFileSync(targetPath, content, encoding = 'utf8') {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const tmpPath = `${targetPath}.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
+  fs.writeFileSync(tmpPath, content, encoding);
+  fs.renameSync(tmpPath, targetPath);
+}
+
 export function getManifestPaths(dataDir = DEFAULT_DATA_DIR) {
   return {
     dataDir,
     manifestPath: path.join(dataDir, 'manifest.json'),
     entriesDir: path.join(dataDir, 'entries'),
+    pendingReleasePath: path.join(dataDir, 'pending-release.json'),
+    deployReceiptPath: path.join(dataDir, 'deploy-receipt.json'),
   };
 }
 
@@ -61,7 +70,29 @@ export function saveManifest(manifest, dataDir = DEFAULT_DATA_DIR) {
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(entriesDir, { recursive: true });
   manifest.updatedAt = new Date().toISOString();
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  atomicWriteFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+}
+
+export function writePendingRelease(pendingRelease, dataDir = DEFAULT_DATA_DIR) {
+  const { pendingReleasePath } = getManifestPaths(dataDir);
+  atomicWriteFileSync(pendingReleasePath, `${JSON.stringify(pendingRelease, null, 2)}\n`, 'utf8');
+}
+
+export function loadPendingRelease(dataDir = DEFAULT_DATA_DIR) {
+  const { pendingReleasePath } = getManifestPaths(dataDir);
+  if (!fs.existsSync(pendingReleasePath)) return null;
+  return JSON.parse(fs.readFileSync(pendingReleasePath, 'utf8'));
+}
+
+export function writeDeployReceipt(receipt, dataDir = DEFAULT_DATA_DIR) {
+  const { deployReceiptPath } = getManifestPaths(dataDir);
+  atomicWriteFileSync(deployReceiptPath, `${JSON.stringify(receipt, null, 2)}\n`, 'utf8');
+}
+
+export function loadDeployReceipt(dataDir = DEFAULT_DATA_DIR) {
+  const { deployReceiptPath } = getManifestPaths(dataDir);
+  if (!fs.existsSync(deployReceiptPath)) return null;
+  return JSON.parse(fs.readFileSync(deployReceiptPath, 'utf8'));
 }
 
 export function claimKey(id, revision) {
@@ -124,7 +155,7 @@ export function upsertPublishedEntry(manifest, publicRecord, options = {}) {
   }
 
   const entryFile = path.join(entriesDir, `${publicRecord.slug}.json`);
-  fs.writeFileSync(entryFile, `${JSON.stringify(publicRecord, null, 2)}\n`, 'utf8');
+  atomicWriteFileSync(entryFile, `${JSON.stringify(publicRecord, null, 2)}\n`, 'utf8');
 
   const nowIso = now.toISOString();
   const contentHash = computeContentHash(publicRecord);

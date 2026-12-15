@@ -1,7 +1,9 @@
 // @ts-check
+import crypto from 'node:crypto';
 import { defineConfig } from 'astro/config';
 import cloudflare from '@astrojs/cloudflare';
 import { syncPreviewFromNotion } from './src/lib/publishing/preview-sync.mjs';
+import { authorizeBridgeRequest, readBoundedJsonBody } from './src/lib/studio/dev-bridge-guard.mjs';
 
 if (process.env.NODE_ENV === 'production' && process.env.DAILY_DEPLOY_PREVIEW === 'true') {
   throw new Error('FATAL: DAILY_DEPLOY_PREVIEW=true is forbidden during production builds.');
@@ -22,6 +24,14 @@ function dailyDeployPreviewPlugin() {
 
       server.middlewares.use('/__preview/refresh', async (req, res, next) => {
         if (req.method !== 'POST') return next();
+        res.setHeader('Cache-Control', 'no-store');
+        const auth = authorizeBridgeRequest(req, null, { requireSecret: false });
+        if (!auth.ok) {
+          res.statusCode = auth.statusCode;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ error: auth.error }));
+          return;
+        }
         try {
           const result = await syncPreviewFromNotion({ force: true });
           res.statusCode = result.diagnostics.notionConnectivity === 'connected' ? 200 : 502;
@@ -42,8 +52,25 @@ function studioDevBridgePlugin() {
     name: 'daily-deploy-studio-dev-bridge',
     apply: 'serve',
     configureServer(server) {
+      if (process.env.NODE_ENV === 'production') return;
+      const bridgeSecret = process.env.DD_DEV_BRIDGE_SECRET || crypto.randomBytes(32).toString('base64url');
+      process.env.DD_DEV_BRIDGE_SECRET = bridgeSecret;
+
+      function guardBridge(req, res) {
+        res.setHeader('Cache-Control', 'no-store');
+        const auth = authorizeBridgeRequest(req, bridgeSecret, { requireSecret: true });
+        if (!auth.ok) {
+          res.statusCode = auth.statusCode;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ ok: false, statusCode: auth.statusCode, error: auth.error }));
+          return false;
+        }
+        return true;
+      }
+
       server.middlewares.use('/__studio/snapshot', async (req, res, next) => {
         if (req.method !== 'GET' && req.method !== 'POST') return next();
+        if (!guardBridge(req, res)) return;
         try {
           const { getStudioSnapshot } = await import('./src/lib/studio/notion-studio.ts');
           const forceRefresh = req.method === 'POST' || (req.url || '').includes('refresh=1');
@@ -60,10 +87,9 @@ function studioDevBridgePlugin() {
 
       server.middlewares.use('/__studio/write', async (req, res, next) => {
         if (req.method !== 'POST') return next();
+        if (!guardBridge(req, res)) return;
         try {
-          const chunks = [];
-          for await (const c of req) chunks.push(c);
-          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          const body = await readBoundedJsonBody(req);
           const { updateNotionRecord } = await import('./src/lib/studio/notion-writer.ts');
           const result = await updateNotionRecord(body);
           if (result.ok) {
@@ -74,18 +100,17 @@ function studioDevBridgePlugin() {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.end(JSON.stringify(result));
         } catch (err) {
-          res.statusCode = 500;
+          res.statusCode = err?.statusCode || 500;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ ok: false, statusCode: 500, error: err instanceof Error ? err.message : String(err) }));
+          res.end(JSON.stringify({ ok: false, statusCode: res.statusCode, error: err instanceof Error ? err.message : String(err) }));
         }
       });
 
       server.middlewares.use('/__studio/approve', async (req, res, next) => {
         if (req.method !== 'POST') return next();
+        if (!guardBridge(req, res)) return;
         try {
-          const chunks = [];
-          for await (const c of req) chunks.push(c);
-          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          const body = await readBoundedJsonBody(req);
           const { approveWebsitePublication } = await import('./src/lib/studio/notion-writer.ts');
           const result = await approveWebsitePublication(body);
           if (result.ok) {
@@ -96,14 +121,15 @@ function studioDevBridgePlugin() {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.end(JSON.stringify(result));
         } catch (err) {
-          res.statusCode = 500;
+          res.statusCode = err?.statusCode || 500;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ ok: false, statusCode: 500, error: err instanceof Error ? err.message : String(err) }));
+          res.end(JSON.stringify({ ok: false, statusCode: res.statusCode, error: err instanceof Error ? err.message : String(err) }));
         }
       });
 
       server.middlewares.use('/__studio/di-media', async (req, res, next) => {
         if (req.method !== 'GET') return next();
+        if (!guardBridge(req, res)) return;
         try {
           const { loadDeveloperIntelligenceMediaManifest } = await import('./src/lib/studio/media-studio.ts');
           const items = loadDeveloperIntelligenceMediaManifest();
@@ -119,6 +145,7 @@ function studioDevBridgePlugin() {
 
       server.middlewares.use('/__studio/di-media-file', async (req, res, next) => {
         if (req.method !== 'GET') return next();
+        if (!guardBridge(req, res)) return;
         try {
           const fs = await import('node:fs');
           const path = await import('node:path');

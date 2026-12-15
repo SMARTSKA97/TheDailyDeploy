@@ -132,9 +132,13 @@ export async function updateNotionRecord(
 
   if (!creds.token) {
     if (import.meta.env?.DEV && devOrigin && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(devOrigin)) {
+      const bridgeSecret = typeof process !== 'undefined' ? process.env?.DD_DEV_BRIDGE_SECRET : undefined;
       const bridgeRes = await fetchImpl(`${devOrigin}/__studio/write`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(bridgeSecret ? { 'X-DD-Bridge-Secret': bridgeSecret } : {}),
+        },
         body: JSON.stringify(input),
       });
       return (await bridgeRes.json()) as WriteBackResult;
@@ -310,9 +314,13 @@ export async function approveWebsitePublication(
 
   if (!creds.token) {
     if (import.meta.env?.DEV && devOrigin && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(devOrigin)) {
+      const bridgeSecret = typeof process !== 'undefined' ? process.env?.DD_DEV_BRIDGE_SECRET : undefined;
       const bridgeRes = await fetchImpl(`${devOrigin}/__studio/approve`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(bridgeSecret ? { 'X-DD-Bridge-Secret': bridgeSecret } : {}),
+        },
         body: JSON.stringify(input),
       });
       return (await bridgeRes.json()) as WriteBackResult;

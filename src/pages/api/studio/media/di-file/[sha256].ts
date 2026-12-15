@@ -31,7 +31,10 @@ export const GET: APIRoute = async ({ params, url, request }) => {
     // Delegate to Node Vite dev bridge when running inside workerd dev isolate
     const origin = new URL(request.url).origin;
     if (import.meta.env.DEV && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
-      const bridgeRes = await fetch(`${origin}/__studio/di-media-file?sha256=${sha}`);
+      const bridgeSecret = typeof process !== 'undefined' ? process.env?.DD_DEV_BRIDGE_SECRET : undefined;
+      const bridgeRes = await fetch(`${origin}/__studio/di-media-file?sha256=${sha}`, {
+        headers: bridgeSecret ? { 'X-DD-Bridge-Secret': bridgeSecret } : {},
+      });
       if (!bridgeRes.ok) return new Response('Media file not found locally', { status: 404 });
       const buf = await bridgeRes.arrayBuffer();
       return new Response(buf, {

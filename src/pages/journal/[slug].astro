@@ -18,11 +18,13 @@ const dateLabel = new Date(entry.developedAt).toLocaleDateString('en-US', {
 });
 ---
 <BaseLayout title={entry.title} description={entry.summary} ogType="article">
-  <nav aria-label="Breadcrumb" class="mono muted" style="margin-bottom: 1rem;">
-    <a href="/journal/">Journal</a> / <span>{entry.title}</span>
+  <nav aria-label="Breadcrumb" class="breadcrumb">
+    <a href="/journal/">Journal</a>
+    <span aria-hidden="true">/</span>
+    <span>{entry.title}</span>
   </nav>
 
-  <article class="prose">
+  <article class="prose reveal" data-entry-id={entry.id} data-revision={entry.revision ?? ''}>
     <header style="margin-bottom: 1.5rem;">
       <div class="mono muted" style="margin-bottom: 0.4rem;">
         {dateLabel} &middot; {entry.readingTimeMinutes} min read

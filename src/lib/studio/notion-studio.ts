@@ -203,8 +203,10 @@ export async function getStudioSnapshot(options: {
   if (!creds.token) {
     if (import.meta.env?.DEV && devOrigin && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(devOrigin)) {
       try {
+        const bridgeSecret = typeof process !== 'undefined' ? process.env?.DD_DEV_BRIDGE_SECRET : undefined;
         const res = await fetch(`${devOrigin}/__studio/snapshot${forceRefresh ? '?refresh=1' : ''}`, {
           method: forceRefresh ? 'POST' : 'GET',
+          headers: bridgeSecret ? { 'X-DD-Bridge-Secret': bridgeSecret } : {},
         });
         if (res.ok) {
           return (await res.json()) as StudioSnapshot;
