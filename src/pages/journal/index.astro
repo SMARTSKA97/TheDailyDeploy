@@ -8,14 +8,16 @@ const entries = contentProvider.getJournalEntries();
 const heatmap = contentProvider.getActivityHeatmap(84);
 ---
 <BaseLayout title="Engineering Journal" description="Chronological daily engineering journal and Notion-synced deployment logs.">
-  <h1>Daily Engineering Journal</h1>
-  <p class="lead">Chronological log of engineering milestones, contract-validated publications, and architecture notes.</p>
+  <section class="page-header reveal">
+    <h1>Daily Engineering Journal</h1>
+    <p class="lead" style="margin-bottom: 0;">Chronological log of engineering milestones, contract-validated publications, and architecture notes.</p>
+  </section>
 
-  <div style="margin: 1.5rem 0 2rem;">
+  <div style="margin: 0 0 2rem;">
     <ActivityHeatmap days={heatmap} />
   </div>
 
-  <div class="filter-bar">
+  <div class="filter-bar reveal">
     <input
       id="journal-search"
       class="search-input"
@@ -25,7 +27,7 @@ const heatmap = contentProvider.getActivityHeatmap(84);
     />
   </div>
 
-  <div class="timeline" id="journal-timeline">
+  <div class="timeline reveal-stagger" id="journal-timeline">
     {entries.map((entry) => (
       <div class="timeline-item">
         <JournalCard entry={entry} />

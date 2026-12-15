@@ -470,6 +470,42 @@ h3 {
   margin-top: clamp(2.5rem, 5vw, 3.75rem);
 }
 
+.page-header {
+  padding-bottom: clamp(1.25rem, 3vw, 1.75rem);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: clamp(1.5rem, 3vw, 2.25rem);
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.detail-list {
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+
+.detail-list li + li {
+  margin-top: 0.45rem;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 2.5rem 1.25rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  margin-top: 1.5rem;
+}
+
 .section-header {
   display: flex;
   align-items: baseline;

@@ -5,10 +5,12 @@ import { contentProvider } from '../lib/content';
 const releases = contentProvider.getChangelog();
 ---
 <BaseLayout title="Changelog" description="Feature releases, architectural upgrades, and bug-fix history for Daily Deploy.">
-  <h1>Changelog &amp; Release History</h1>
-  <p class="lead">Tracked feature releases, security hardening, and bug fixes across active projects.</p>
+  <section class="page-header reveal">
+    <h1>Changelog &amp; Release History</h1>
+    <p class="lead" style="margin-bottom: 0;">Tracked feature releases, security hardening, and bug fixes across active projects.</p>
+  </section>
 
-  <div class="timeline reveal-stagger" style="margin-top: 2rem;">
+  <div class="timeline reveal-stagger">
     {releases.map((rel) => (
       <article class="timeline-item card">
         <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem;">

@@ -7,10 +7,12 @@ const projects = contentProvider.getProjects();
 const allTechs = Array.from(new Set(projects.flatMap((p) => p.technologies))).sort();
 ---
 <BaseLayout title="Projects" description="Software engineering projects, system architectures, and technology stacks.">
-  <h1>Projects</h1>
-  <p class="lead">Systems, developer tools, and static-first web architectures.</p>
+  <section class="page-header reveal">
+    <h1>Projects</h1>
+    <p class="lead" style="margin-bottom: 0;">Systems, developer tools, and static-first web architectures.</p>
+  </section>
 
-  <div class="filter-bar" role="region" aria-label="Filter projects">
+  <div class="filter-bar reveal" role="region" aria-label="Filter projects">
     <label class="skip-link" for="project-search">Search projects</label>
     <input
       id="project-search"
@@ -34,13 +36,13 @@ const allTechs = Array.from(new Set(projects.flatMap((p) => p.technologies))).so
     ))}
   </div>
 
-  <div id="projects-grid" class="grid grid-2">
+  <div id="projects-grid" class="grid grid-2 reveal-stagger">
     {projects.map((project) => (
       <ProjectCard project={project} />
     ))}
   </div>
 
-  <p id="projects-empty" class="muted" style="display: none; margin-top: 1.5rem;">
+  <p id="projects-empty" class="empty-state" style="display: none;">
     No projects match the selected filter.
   </p>
 

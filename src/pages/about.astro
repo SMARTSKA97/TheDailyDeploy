@@ -3,33 +3,48 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import { contentProvider } from '../lib/content';
 
 const profile = contentProvider.getProfile();
+const education = [
+  {
+    degree: 'Master of Computer Applications (MCA)',
+    institution: 'Indira Gandhi National Open University (IGNOU)',
+    period: 'Expected Jan 2027',
+  },
+  {
+    degree: 'Bachelor of Science in Computer Science',
+    institution: 'West Bengal State University',
+    period: '2019',
+  },
+];
 ---
 <BaseLayout title="About" description={`About ${profile.name} — ${profile.role}`}>
-  <h1>About {profile.name}</h1>
-  <p class="lead">{profile.headline}</p>
-  <p style="max-width: 70ch;">{profile.bio}</p>
+  <section class="page-header reveal">
+    <p class="mono badge badge-accent" style="margin: 0 0 0.75rem;">{profile.role} &middot; {profile.location}</p>
+    <h1>About {profile.name}</h1>
+    <p class="lead">{profile.headline}</p>
+    <p class="muted" style="max-width: 70ch; margin-bottom: 0;">{profile.bio}</p>
 
-  <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.25rem;">
-    <a class="btn btn-primary" href={profile.resumePath} download="Daily-Deploy-Resume.txt">
-      Download Resume
-    </a>
-    <a class="btn" href={`mailto:${profile.email}`}>Email</a>
-    <a class="btn" href={profile.githubUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
-    <a class="btn" href={profile.linkedinUrl} target="_blank" rel="noopener noreferrer">LinkedIn</a>
-  </div>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href={profile.resumePath} download="Subhrajit-Karmakar-Resume.txt">
+        Download Resume
+      </a>
+      <a class="btn" href={`mailto:${profile.email}`}>Email</a>
+      <a class="btn" href={profile.githubUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a class="btn" href={profile.linkedinUrl} target="_blank" rel="noopener noreferrer">LinkedIn</a>
+    </div>
+  </section>
 
   <section class="section" aria-labelledby="exp-heading">
     <div class="section-header">
       <h2 id="exp-heading">Professional Experience</h2>
     </div>
-    <div class="timeline">
+    <div class="timeline reveal-stagger">
       {profile.experience.map((exp) => (
         <article class="timeline-item card">
-          <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+          <div class="card-meta">
             <h3 style="margin: 0;">{exp.role} &mdash; {exp.organization}</h3>
-            <span class="mono muted">{exp.period}</span>
+            <span class="mono badge">{exp.period}</span>
           </div>
-          <ul style="margin: 0.75rem 0 0; padding-left: 1.25rem;">
+          <ul class="detail-list" style="margin: 0.85rem 0 0; padding-left: 1.25rem;">
             {exp.highlights.map((h) => (
               <li>{h}</li>
             ))}
@@ -41,18 +56,37 @@ const profile = contentProvider.getProfile();
 
   <section class="section" aria-labelledby="skills-heading">
     <div class="section-header">
-      <h2 id="skills-heading">Technical Capabilities</h2>
+      <h2 id="skills-heading">Technical Skills</h2>
     </div>
-    <div class="grid grid-3">
+    <div class="grid grid-3 reveal-stagger">
       {profile.skills.map((group) => (
         <div class="card">
-          <h3>{group.category}</h3>
-          <div class="badge-row">
-            {group.items.map((item) => (
-              <span class="badge">{item}</span>
-            ))}
+          <h3 class="card-title" style="margin-top: 0;">{group.category}</h3>
+          <div class="card-footer" style="padding-top: 0.4rem;">
+            <div class="badge-row">
+              {group.items.map((item) => (
+                <span class="badge">{item}</span>
+              ))}
+            </div>
           </div>
         </div>
+      ))}
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="edu-heading">
+    <div class="section-header">
+      <h2 id="edu-heading">Education</h2>
+    </div>
+    <div class="grid grid-2 reveal-stagger">
+      {education.map((edu) => (
+        <article class="card">
+          <div class="card-meta">
+            <h3 style="margin: 0;">{edu.degree}</h3>
+            <span class="mono badge">{edu.period}</span>
+          </div>
+          <p class="muted" style="margin: 0.5rem 0 0; font-size: 0.93rem;">{edu.institution}</p>
+        </article>
       ))}
     </div>
   </section>

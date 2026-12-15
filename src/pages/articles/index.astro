@@ -7,10 +7,12 @@ const articles = contentProvider.getArticles();
 const allTags = Array.from(new Set(articles.flatMap((a) => a.tags))).sort();
 ---
 <BaseLayout title="Technical Articles" description="In-depth technical articles on software architecture, Astro, JSON Schema, and automated publishing.">
-  <h1>Technical Articles</h1>
-  <p class="lead">Deep dives into static-first web engineering, contract validation, and reliable automation.</p>
+  <section class="page-header reveal">
+    <h1>Technical Articles</h1>
+    <p class="lead" style="margin-bottom: 0;">Deep dives into static-first web engineering, contract validation, and reliable automation.</p>
+  </section>
 
-  <div class="filter-bar" role="region" aria-label="Filter articles">
+  <div class="filter-bar reveal" role="region" aria-label="Filter articles">
     <input
       id="article-search"
       class="search-input"
@@ -33,7 +35,7 @@ const allTags = Array.from(new Set(articles.flatMap((a) => a.tags))).sort();
     ))}
   </div>
 
-  <div class="grid grid-2">
+  <div class="grid grid-2 reveal-stagger">
     {articles.map((article) => (
       <ArticleCard article={article} />
     ))}

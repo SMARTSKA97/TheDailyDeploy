@@ -6,8 +6,10 @@ const items = contentProvider.getRoadmap();
 const groups = ['In Progress', 'Planned', 'Shipped'] as const;
 ---
 <BaseLayout title="Roadmap" description="Public engineering roadmap across Daily Deploy and Developer Intelligence.">
-  <h1>Public Roadmap</h1>
-  <p class="lead">Current milestones, planned integrations, and shipped capabilities.</p>
+  <section class="page-header reveal">
+    <h1>Public Roadmap</h1>
+    <p class="lead" style="margin-bottom: 0;">Current milestones, planned integrations, and shipped capabilities.</p>
+  </section>
 
   {groups.map((status) => {
     const filtered = items.filter((i) => i.status === status);
@@ -16,17 +18,17 @@ const groups = ['In Progress', 'Planned', 'Shipped'] as const;
       <section class="section" aria-labelledby={`roadmap-${status}`}>
         <div class="section-header">
           <h2 id={`roadmap-${status}`}>{status}</h2>
-          <span class="mono muted">{filtered.length} item{filtered.length === 1 ? '' : 's'}</span>
+          <span class="mono badge">{filtered.length} item{filtered.length === 1 ? '' : 's'}</span>
         </div>
-        <div class="grid grid-2">
+        <div class="grid grid-2 reveal-stagger">
           {filtered.map((item) => (
             <article class="card">
-              <div style="display: flex; justify-content: space-between; gap: 0.5rem;">
+              <div class="card-meta">
                 <a href={`/projects/${item.projectSlug}/`} class="mono">{item.projectName}</a>
-                <span class="mono muted">{item.targetQuarter}</span>
+                <span class="mono badge">{item.targetQuarter}</span>
               </div>
-              <h3 style="margin-top: 0.4rem;">{item.title}</h3>
-              <p class="muted" style="margin: 0; font-size: 0.92rem;">{item.description}</p>
+              <h3 class="card-title">{item.title}</h3>
+              <p class="card-desc">{item.description}</p>
             </article>
           ))}
         </div>

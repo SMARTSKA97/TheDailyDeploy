@@ -1,31 +1,56 @@
-DAILY DEPLOY ENGINEERING — RESUME
-===================================
-Role: Systems & Full-Stack Software Engineer
-Location: India (IST / Asia/Kolkata)
-Web: https://thedailydeploy.com
-GitHub: https://github.com/thedailydeploy
-Email: hello@thedailydeploy.com
+SUBHRAJIT KARMAKAR
+Full Stack Developer
+Kolkata | ska97.work@gmail.com | linkedin.com/in/ska97 | github.com/SMARTSKA97
 
-SUMMARY
--------
-Systems and full-stack engineer focused on static-first web architectures,
-contract-driven automation pipelines, JSON Schema validation, and observable
-edge deployments.
+PROFESSIONAL SUMMARY
+--------------------
+Full-stack developer with 2+ years building government e-governance systems at NIC
+and a live SaaS product built solo. Strong in Angular, .NET Core, PostgreSQL,
+Redis, and Docker.
 
-EXPERIENCE
-----------
-Principal Systems & Web Engineer — Daily Deploy Lab (2024 – Present)
-- Architected a contract-driven publishing pipeline separating editorial Notion
-  workflows from static Astro delivery.
-- Enforced zero-trust build gates with Ajv draft-07 schema validation, revision
-  locking, and HTML sanitization.
+TECHNICAL SKILLS
+----------------
+- Frontend: Angular, TypeScript, RxJS, HTML5, CSS3
+- Backend: .NET Core, C#, REST APIs, Entity Framework Core, SignalR, RabbitMQ
+- Database & Caching: PostgreSQL, Redis, Flyway
+- Cloud & DevOps: Docker, Render, Cloudflare Pages, Neon, Upstash, GitHub Actions
+- Tools: Git, JIRA, Postman, Swagger
+- Testing: xUnit, Cypress
 
-Senior Full-Stack Engineer — Cloud Platform Engineering (2021 – 2024)
-- Led migration of content-heavy web properties to static edge delivery.
-- Designed observable CI/CD release gates with automated verification.
+PROFESSIONAL EXPERIENCE
+-----------------------
+Full Stack Developer (Contract) — Oct 2024 – Present
+National Informatics Centre (NIC) – WBiFMS Project, Kolkata
+Engaged via Akiko Sherman Infotech Ltd, Aeologic Technologies, and MyITMate Pvt. Ltd.
+- Develop and maintain the large-scale government e-Billing, e-Voucher, and
+  JIT-Billing platform using Angular, .NET Core, and PostgreSQL.
+- Improved PDF rendering performance by 78% through query refactoring and
+  optimized jspdf/pdfsharp configuration.
+- Restructured backend into a 3-layer architecture and modularized frontend
+  components for maintainability.
+- Integrated e-Sign (CDAC), OTP authentication, and i18n (ngx-translate).
+- Built real-time contract status notifications with SignalR, replacing ~10
+  repeated API calls per screen with push updates.
+- Led a team of 4 to redesign User Management and Module Management from scratch,
+  improving response time by ~18% and concurrent-user capacity by ~27%.
+- Implemented RabbitMQ messaging for asynchronous communication between
+  e-Voucher and external applications.
 
-CORE SKILLS
------------
-- Languages: TypeScript, JavaScript (ESM), Node.js, SQL, HTML5, CSS3
-- Web & Edge: Astro, Cloudflare Static Assets, WCAG AA Accessibility
-- Reliability: JSON Schema (Ajv), GitHub Actions CI/CD, Automated Testing
+PROJECTS
+--------
+Live Financial Planner
+- Full-stack personal finance SaaS (Angular + .NET Core) with budget tracking,
+  Splitwise-style group settlement, Credit Card bill tracker, Redis cache-aside
+  (~40% fewer repeated DB reads), Flyway migrations, xUnit/Cypress, and CI/CD.
+
+Homelab Infrastructure
+- Multi-container home server (Cloudflared, Forgejo, Vaultwarden, Paperless,
+  StirlingPDF, Uptime Kuma, Immich) via Docker Compose in a structured monorepo.
+
+Ultra Yatra Blog
+- Static blog built with Astro and Notion as a headless CMS on Cloudflare Pages.
+
+EDUCATION
+---------
+- Master of Computer Applications (MCA) — IGNOU, Expected Jan 2027
+- Bachelor of Science in Computer Science — West Bengal State University, 2019
