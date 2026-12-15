@@ -111,21 +111,40 @@ const navGroups = [
         display: flex;
         flex-direction: column;
         min-width: 0;
+        overflow-x: hidden;
       }
       .studio-topbar {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 0.75rem;
-        padding: 0.85rem 1.5rem;
+        padding: 0.85rem clamp(1rem, 3vw, 1.5rem);
         border-bottom: 1px solid var(--border);
-        background: var(--bg);
+        background: var(--bg-glass);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        position: sticky;
+        top: 0;
+        z-index: 40;
         flex-wrap: wrap;
       }
       .studio-content {
-        padding: 1.75rem 1.5rem 3rem;
+        padding: clamp(1.25rem, 3vw, 2rem) clamp(1rem, 3vw, 1.75rem) 3rem;
         max-width: 1200px;
         width: 100%;
+        margin: 0 auto;
+      }
+      .studio-toolbar {
+        display: flex;
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.75rem 1rem;
+      }
+      .studio-table-wrap {
+        width: 100%;
+        overflow-x: auto;
       }
       .studio-table {
         width: 100%;
@@ -216,7 +235,7 @@ const navGroups = [
             >
               Menu
             </button>
-            <span class="badge badge-accent">PRIVATE STUDIO (PHASE A)</span>
+            <span class="badge badge-accent">PRIVATE STUDIO</span>
           </div>
           <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
             <button type="button" id="studio-refresh-btn" class="btn btn-primary" style="padding: 0.38rem 0.75rem; font-size: 0.84rem;">

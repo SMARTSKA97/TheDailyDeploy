@@ -112,12 +112,14 @@ function base64UrlToUint8Array(b64u: string): Uint8Array {
   return new Uint8Array(Buffer.from(b64, 'base64'));
 }
 
-async function fetchAccessJwks(teamDomain: string): Promise<JsonWebKey[]> {
+async function fetchAccessJwks(teamDomain, forceRefresh = false): Promise<JsonWebKey[]> {
   const cached = jwksCache.get(teamDomain);
-  if (cached && Date.now() - cached.fetchedAt < 3600_000) {
+  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < 3600_000) {
     return cached.keys;
   }
-  const res = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`);
+  const res = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`, {
+    signal: AbortSignal.timeout(5000),
+  });
   if (!res.ok) {
     throw new Error(`Failed to fetch Cloudflare Access JWKS (${res.status})`);
   }
@@ -133,6 +135,17 @@ export const cloudflareAccessProvider: StudioAuthProvider = {
     const teamDomain = env.CF_ACCESS_TEAM_DOMAIN?.trim();
     const audience = env.CF_ACCESS_AUD?.trim();
     const adminEmail = env.STUDIO_ADMIN_EMAIL?.trim().toLowerCase();
+    const isProd = import.meta.env?.PROD === true || env.NODE_ENV === 'production';
+
+    if (isProd && !adminEmail) {
+      return {
+        authenticated: false,
+        provider: 'cloudflare-access',
+        email: null,
+        csrfToken: null,
+        reason: 'Missing STUDIO_ADMIN_EMAIL allowlist configuration',
+      };
+    }
 
     const jwt = request.headers.get('Cf-Access-Jwt-Assertion');
     if (!teamDomain || !audience || !jwt) {
@@ -157,15 +170,23 @@ export const cloudflareAccessProvider: StudioAuthProvider = {
         aud?: string[];
         iss?: string;
         exp?: number;
+        nbf?: number;
         email?: string;
       };
 
+      if (header.alg !== 'RS256') throw new Error('Unsupported JWT algorithm');
       if (payload.iss !== `https://${teamDomain}`) throw new Error('Invalid issuer');
       if (!Array.isArray(payload.aud) || !payload.aud.includes(audience)) throw new Error('Invalid audience');
-      if (!payload.exp || Date.now() / 1000 >= payload.exp) throw new Error('Token expired');
+      const nowSec = Date.now() / 1000;
+      if (!payload.exp || nowSec >= payload.exp) throw new Error('Token expired');
+      if (typeof payload.nbf === 'number' && nowSec + 60 < payload.nbf) throw new Error('Token not yet valid');
 
-      const keys = await fetchAccessJwks(teamDomain);
-      const jwk = keys.find((k: any) => k.kid === header.kid);
+      let keys = await fetchAccessJwks(teamDomain, false);
+      let jwk = keys.find((k: any) => k.kid === header.kid);
+      if (!jwk) {
+        keys = await fetchAccessJwks(teamDomain, true);
+        jwk = keys.find((k: any) => k.kid === header.kid);
+      }
       if (!jwk) throw new Error('Signing key not found');
 
       const cryptoKey = await crypto.subtle.importKey(

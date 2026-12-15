@@ -18,3 +18,16 @@ export async function getRuntimeEnv(): Promise<Record<string, string | undefined
   }
   return base;
 }
+
+export async function getStudioMediaBucket(): Promise<any | null> {
+  try {
+    const cf = await import('cloudflare:workers');
+    const bucket = (cf?.env as Record<string, any> | undefined)?.STUDIO_MEDIA_BUCKET;
+    if (bucket && typeof bucket.put === 'function' && typeof bucket.get === 'function') {
+      return bucket;
+    }
+  } catch {
+    // Not running inside Cloudflare Workers
+  }
+  return null;
+}

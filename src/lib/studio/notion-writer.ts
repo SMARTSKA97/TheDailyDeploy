@@ -3,6 +3,26 @@ import { validateMediaClearance } from './media-studio.ts';
 
 const NOTION_API_BASE = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2022-06-28';
+const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const COMPACT_UUID_RE = /^[a-f0-9]{32}$/i;
+const ALLOWED_EDITABLE_KINDS = new Set<EditableKind>(['calendar', 'publication', 'story', 'journal', 'media']);
+const ALLOWED_WORKFLOW_STATUSES = new Set([
+  'Draft',
+  'Needs Review',
+  'Approved',
+  'Scheduled',
+  'Available to Deploy',
+  'Deploying',
+  'Published',
+  'Archived',
+  'Failed',
+  'Cleared',
+  'Private',
+]);
+
+function isValidNotionId(id: unknown): id is string {
+  return typeof id === 'string' && (UUID_RE.test(id) || COMPACT_UUID_RE.test(id));
+}
 
 export type EditableKind = 'calendar' | 'publication' | 'story' | 'journal' | 'media';
 
@@ -121,8 +141,20 @@ export async function updateNotionRecord(
 ): Promise<WriteBackResult> {
   const { env = process.env, fetchImpl = globalThis.fetch, devOrigin } = options;
 
-  if (!input.pageId || !/^[a-f0-9-]{32,36}$/i.test(input.pageId)) {
+  if (!input || typeof input !== 'object') {
+    return { ok: false, statusCode: 400, error: 'Request body must be a JSON object' };
+  }
+  if (!isValidNotionId(input.pageId)) {
     return { ok: false, statusCode: 400, error: 'Invalid Notion pageId' };
+  }
+  if (!ALLOWED_EDITABLE_KINDS.has(input.kind)) {
+    return { ok: false, statusCode: 400, error: `Invalid record kind "${String(input.kind)}"` };
+  }
+  if (typeof input.status === 'string' && !ALLOWED_WORKFLOW_STATUSES.has(input.status)) {
+    return { ok: false, statusCode: 400, error: `Disallowed workflow status "${input.status}"` };
+  }
+  if (Array.isArray(input.mediaIds) && input.mediaIds.some((id) => !isValidNotionId(id))) {
+    return { ok: false, statusCode: 400, error: 'Invalid Notion mediaId in mediaIds' };
   }
 
   const creds = resolveNotionCredentials({
@@ -303,8 +335,14 @@ export async function approveWebsitePublication(
 ): Promise<WriteBackResult> {
   const { env = process.env, fetchImpl = globalThis.fetch, devOrigin } = options;
 
-  if (!input.pageId || !/^[a-f0-9-]{32,36}$/i.test(input.pageId)) {
+  if (!input || typeof input !== 'object') {
+    return { ok: false, statusCode: 400, error: 'Request body must be a JSON object' };
+  }
+  if (!isValidNotionId(input.pageId)) {
     return { ok: false, statusCode: 400, error: 'Invalid Notion pageId' };
+  }
+  if (input.action !== 'approve' && input.action !== 'archive') {
+    return { ok: false, statusCode: 400, error: `Invalid approval action "${String((input as any).action)}"` };
   }
 
   const creds = resolveNotionCredentials({
@@ -339,6 +377,19 @@ export async function approveWebsitePublication(
         conflict: true,
         statusCode: 409,
         error: `Conflict: record changed at ${summary.lastEdited}`,
+        page: summary,
+      };
+    }
+    if (
+      typeof input.expectedRevision === 'number' &&
+      summary.revision !== null &&
+      summary.revision !== input.expectedRevision
+    ) {
+      return {
+        ok: false,
+        conflict: true,
+        statusCode: 409,
+        error: `Conflict: Notion Revision is now ${summary.revision} (expected ${input.expectedRevision})`,
         page: summary,
       };
     }

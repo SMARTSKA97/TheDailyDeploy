@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { APIRoute } from 'astro';
-import { validateStudioUpload } from '../../../../lib/studio/media-studio';
+import { getStudioMediaBucket } from '../../../../lib/studio/env';
+import { MAX_STUDIO_MEDIA_BYTES, validateStudioUpload } from '../../../../lib/studio/media-studio';
 
 export const prerender = false;
 
@@ -25,6 +26,13 @@ export const POST: APIRoute = async ({ request }) => {
       });
     }
 
+    if (file.size <= 0 || file.size > MAX_STUDIO_MEDIA_BYTES) {
+      return new Response(
+        JSON.stringify({ ok: false, error: `File size must be between 1 byte and ${MAX_STUDIO_MEDIA_BYTES} bytes` }),
+        { status: 413, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
+      );
+    }
+
     const buf = Buffer.from(await file.arrayBuffer());
     const check = validateStudioUpload({ mimeType: file.type, data: buf });
     if (!check.ok || !check.sha256 || !check.sanitizedBuffer) {
@@ -36,12 +44,36 @@ export const POST: APIRoute = async ({ request }) => {
 
     const ext = EXT_BY_MIME[file.type] || '.bin';
     const fileId = `${check.sha256.slice(0, 16)}${ext}`;
-    const mediaDir = path.join(process.cwd(), '.studio-media');
-    fs.mkdirSync(mediaDir, { recursive: true });
-    const target = path.join(mediaDir, fileId);
-    const deduplicated = fs.existsSync(target);
-    if (!deduplicated) {
-      fs.writeFileSync(target, check.sanitizedBuffer);
+    const r2Key = `studio-media/${check.sha256}${ext}`;
+    const bucket = await getStudioMediaBucket();
+
+    let deduplicated = false;
+    let storage: 'r2' | 'local-dev' = 'local-dev';
+
+    if (bucket) {
+      storage = 'r2';
+      const existing = await bucket.head(r2Key).catch(() => null);
+      if (existing) {
+        deduplicated = true;
+      } else {
+        await bucket.put(r2Key, check.sanitizedBuffer, {
+          httpMetadata: { contentType: file.type },
+          customMetadata: { sha256: check.sha256, fileId },
+        });
+      }
+    } else if (import.meta.env?.PROD) {
+      return new Response(
+        JSON.stringify({ ok: false, error: 'Durable R2 media storage (STUDIO_MEDIA_BUCKET) is not configured in production' }),
+        { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
+      );
+    } else {
+      const mediaDir = path.join(process.cwd(), '.studio-media');
+      fs.mkdirSync(mediaDir, { recursive: true });
+      const target = path.join(mediaDir, fileId);
+      deduplicated = fs.existsSync(target);
+      if (!deduplicated) {
+        fs.writeFileSync(target, check.sanitizedBuffer);
+      }
     }
 
     return new Response(
@@ -50,9 +82,10 @@ export const POST: APIRoute = async ({ request }) => {
         fileId,
         sha256: check.sha256,
         deduplicated,
+        storage,
         privateUrl: `/api/studio/media/file/${fileId}/`,
       }),
-      { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
+      { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } },
     );
   } catch (err) {
     return new Response(

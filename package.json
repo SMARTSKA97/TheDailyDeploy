@@ -3,13 +3,14 @@
   "type": "module",
   "version": "1.0.0",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "dev": "astro dev --host 127.0.0.1",
     "dev:preview": "node scripts/dev-preview.mjs",
     "preview:sync": "node scripts/preview-sync.mjs --force",
     "preview:diagnostics": "node scripts/preview-sync.mjs --cached",
+    "prebuild": "node scripts/generate-validators.mjs",
     "build": "astro build",
     "preview": "astro preview --host 127.0.0.1",
     "astro": "astro",

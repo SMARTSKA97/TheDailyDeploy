@@ -7,28 +7,28 @@ export const prerender = false;
 const session = (Astro.locals as any).studioSession as StudioSession;
 ---
 <StudioLayout title="Settings" session={session}>
-  <h1>Studio Settings &amp; Architecture</h1>
-  <p class="lead">Authentication, Integration Contract v1.0.0, and phased roadmap status.</p>
+  <section class="page-header">
+    <h1>Studio Settings &amp; Security</h1>
+    <p class="lead" style="margin-bottom: 0;">Authentication session details and active publishing safeguards.</p>
+  </section>
 
   <div class="grid grid-2">
     <section class="card">
       <h2>Authentication Session</h2>
-      <p class="mono muted" style="font-size: 0.85rem;">
+      <p class="mono muted" style="font-size: 0.85rem; margin-bottom: 0;">
         Provider: {session.provider}<br />
         Admin Identity: {session.email}<br />
-        Cache Policy: no-store, private<br />
-        Future SSO Boundary: Ready (LifeOS SSO)
+        Cache Policy: no-store, private
       </p>
     </section>
 
     <section class="card">
-      <h2>Implementation Phases</h2>
-      <ul style="margin: 0; padding-left: 1.25rem; font-size: 0.9rem;">
-        <li><strong>Phase A (Current)</strong>: Auth, Studio Shell, 7-DB Live Read-Only Dashboard</li>
-        <li><strong>Phase B</strong>: Calendar Views, Platform Editors, Notion Write-Back &amp; Conflict Detection</li>
-        <li><strong>Phase C</strong>: Media Studio, Exact Website Preview, Weekly Review Mode</li>
-        <li><strong>Phase D</strong>: Deployment Controls, Historical Backlog, Analytics</li>
-        <li><strong>Phase E</strong>: Performance, Accessibility, Security &amp; E2E Hardening</li>
+      <h2>Publishing Safeguards</h2>
+      <ul class="detail-list" style="margin: 0; padding-left: 1.25rem; font-size: 0.92rem;">
+        <li>Strict schema validation before any article is published</li>
+        <li>Revision-locked approvals with conflict detection on edits</li>
+        <li>Private staging of media assets prior to live release</li>
+        <li>Post-deployment verification before marking entries live</li>
       </ul>
     </section>
   </div>

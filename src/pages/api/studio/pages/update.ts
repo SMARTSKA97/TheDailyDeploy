@@ -9,7 +9,14 @@ export const POST: APIRoute = async ({ request }) => {
   const runtimeEnv = await getRuntimeEnv();
   let body: WriteBackInput;
   try {
-    body = (await request.json()) as WriteBackInput;
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return new Response(JSON.stringify({ ok: false, error: 'Request body must be a JSON object' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      });
+    }
+    body = parsed as WriteBackInput;
   } catch {
     return new Response(JSON.stringify({ ok: false, error: 'Invalid JSON body' }), {
       status: 400,
