@@ -11,20 +11,78 @@ const runtimeEnv = await getRuntimeEnv();
 const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
 ---
 <StudioLayout title="Projects" session={session}>
-  <h1>Projects ({snapshot.projects.length})</h1>
-  <p class="lead">Software projects tracked in Notion.</p>
+  <section class="page-header">
+    <h1>Projects ({snapshot.projects.length})</h1>
+    <p class="lead" style="margin-bottom: 0;">
+      Software projects tracked in Notion. Toggle public visibility to mark projects for the public portfolio.
+    </p>
+  </section>
 
   <div class="grid grid-2">
-    {snapshot.projects.map((p) => (
-      <article class="card">
-        <div style="display: flex; justify-content: space-between; gap: 0.5rem;">
-          <h3 style="margin: 0;">{p.title}</h3>
-          <span class="badge">{p.status || 'Active'}</span>
-        </div>
-        <p class="mono muted" style="font-size: 0.8rem; margin: 0.5rem 0 0;">
-          Stories: {snapshot.metrics.projectStoryCounts[p.title] || 0} &middot; Rev {p.revision ?? 1}
-        </p>
-      </article>
-    ))}
+    {snapshot.projects.map((p) => {
+      const storyCount = snapshot.metrics.projectStoryCounts[p.title] || 0;
+      const isPublic = Boolean(p.publicApproval);
+      return (
+        <article class="card">
+          <div class="card-meta">
+            <h3 style="margin: 0;">{p.title}</h3>
+            <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+              <span class="badge">{p.status || 'Active'}</span>
+              <span class={`badge ${isPublic ? 'badge-accent' : ''}`}>
+                {isPublic ? 'Public Approved' : 'Private'}
+              </span>
+            </div>
+          </div>
+          <p class="mono muted" style="font-size: 0.82rem; margin: 0.6rem 0 0;">
+            Stories: {storyCount} &middot; Rev {p.revision ?? 1}
+          </p>
+          <div class="card-footer" style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+            <button
+              type="button"
+              class={`btn ${isPublic ? '' : 'btn-primary'} project-toggle-btn`}
+              data-page-id={p.pageId}
+              data-next-approval={String(!isPublic)}
+              data-last-edited={p.lastEdited || ''}
+            >
+              {isPublic ? 'Hide from Public' : 'Approve for Public'}
+            </button>
+            <a class="btn" href={`/studio/stories/?project=${encodeURIComponent(p.title)}`}>View Stories ({storyCount})</a>
+          </div>
+        </article>
+      );
+    })}
   </div>
+
+  <script is:inline define:vars={{ csrfToken: session.csrfToken || '' }}>
+    (function () {
+      document.querySelectorAll('.project-toggle-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var pageId = btn.getAttribute('data-page-id');
+          var nextApproval = btn.getAttribute('data-next-approval') === 'true';
+          var lastEdited = btn.getAttribute('data-last-edited') || undefined;
+          btn.disabled = true;
+          try {
+            var res = await fetch('/api/studio/projects/toggle/', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Studio-CSRF': csrfToken,
+              },
+              body: JSON.stringify({ pageId: pageId, publicApproval: nextApproval, expectedLastEdited: lastEdited }),
+            });
+            var data = await res.json();
+            if (data.ok) {
+              window.location.reload();
+            } else {
+              alert(data.error || 'Failed to update project visibility');
+              btn.disabled = false;
+            }
+          } catch (err) {
+            alert('Network error updating project visibility');
+            btn.disabled = false;
+          }
+        });
+      });
+    })();
+  </script>
 </StudioLayout>

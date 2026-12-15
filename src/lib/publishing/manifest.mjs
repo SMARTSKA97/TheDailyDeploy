@@ -47,6 +47,7 @@ export function getManifestPaths(dataDir = DEFAULT_DATA_DIR) {
     entriesDir: path.join(dataDir, 'entries'),
     pendingReleasePath: path.join(dataDir, 'pending-release.json'),
     deployReceiptPath: path.join(dataDir, 'deploy-receipt.json'),
+    runLedgerPath: path.join(dataDir, 'run-ledger.json'),
   };
 }
 
@@ -93,6 +94,24 @@ export function loadDeployReceipt(dataDir = DEFAULT_DATA_DIR) {
   const { deployReceiptPath } = getManifestPaths(dataDir);
   if (!fs.existsSync(deployReceiptPath)) return null;
   return JSON.parse(fs.readFileSync(deployReceiptPath, 'utf8'));
+}
+
+export function loadRunLedger(dataDir = DEFAULT_DATA_DIR) {
+  const { runLedgerPath } = getManifestPaths(dataDir);
+  if (!fs.existsSync(runLedgerPath)) return { runs: [] };
+  const raw = JSON.parse(fs.readFileSync(runLedgerPath, 'utf8'));
+  return { runs: Array.isArray(raw?.runs) ? raw.runs : [] };
+}
+
+export function appendRunLedgerEntry(runEntry, dataDir = DEFAULT_DATA_DIR) {
+  const { runLedgerPath } = getManifestPaths(dataDir);
+  const ledger = loadRunLedger(dataDir);
+  ledger.runs.push(runEntry);
+  if (ledger.runs.length > 100) {
+    ledger.runs = ledger.runs.slice(-100);
+  }
+  atomicWriteFileSync(runLedgerPath, `${JSON.stringify(ledger, null, 2)}\n`, 'utf8');
+  return ledger;
 }
 
 export function claimKey(id, revision) {

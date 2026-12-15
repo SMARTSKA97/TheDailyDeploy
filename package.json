@@ -20,6 +20,7 @@
     "sync:fixtures": "node scripts/publish-sync.mjs --source=fixtures --dry-run",
     "sync": "node scripts/publish-sync.mjs",
     "confirm-deploy": "node scripts/confirm-deployment.mjs",
+    "reconcile": "node scripts/reconcile-deployments.mjs",
     "verify-deploy": "node scripts/verify-deployment.mjs"
   },
   "dependencies": {

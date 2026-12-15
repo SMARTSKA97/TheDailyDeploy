@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,7 @@ import {
   loadManifest,
   saveManifest,
   writePendingRelease,
+  appendRunLedgerEntry,
   isClaimCompleted,
   upsertPublishedEntry,
   unpublishEntry,
@@ -190,6 +192,16 @@ export async function runSyncPipeline(params) {
       {
         timestamp: now.toISOString(),
         deployingEntries,
+        unpublishedSlugs,
+      },
+      dataDir,
+    );
+    appendRunLedgerEntry(
+      {
+        runId: `run-${now.toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}`,
+        startedAt: now.toISOString(),
+        status: deployingEntries.length > 0 ? 'deploying' : 'no-op',
+        claimedEntries: deployingEntries,
         unpublishedSlugs,
       },
       dataDir,

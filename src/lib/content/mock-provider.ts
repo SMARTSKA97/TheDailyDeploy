@@ -827,6 +827,23 @@ export const MOCK_JOURNAL_ENTRIES: JournalEntry[] = [
 
 export const MOCK_CHANGELOG: ChangelogRelease[] = [
   {
+    version: '2.4.0',
+    date: '2026-12-15',
+    projectSlug: 'daily-deploy-web',
+    projectName: 'Daily Deploy Web',
+    summary: 'Expanded project showcase, multi-month engineering journal history, Studio project toggles, and deployment recovery.',
+    features: [
+      'Added Zenigma, HealthOS, CubeTrainer, Live Financial Planner, Homelab Infrastructure, Ultra Yatra Blog, and Angular 20 Admin Template to Projects',
+      'Populated 21 engineering journal entries and 4 deep-dive technical articles across June–December 2026, lighting up the 52-week Activity Heatmap',
+      'Added public visibility toggles in Studio Projects and a project-scoped Stories inbox with variant counts',
+      'Added a run ledger and deployment reconciler to recover or flag interrupted releases cleanly',
+    ],
+    fixes: [
+      'Kept scheduled unattended publishing disabled until explicitly authorized while ensuring manual/dry-run flows stay safe',
+    ],
+    isSyntheticMock: true,
+  },
+  {
     version: '2.3.0',
     date: '2026-12-15',
     projectSlug: 'daily-deploy-web',

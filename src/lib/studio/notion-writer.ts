@@ -464,6 +464,81 @@ export async function approveWebsitePublication(
   }
 }
 
+export interface ProjectToggleInput {
+  pageId: string;
+  publicApproval: boolean;
+  expectedLastEdited?: string;
+}
+
+/**
+ * Toggles a Notion Project's Public Approval checkbox for public /projects/ visibility.
+ */
+export async function toggleProjectVisibility(
+  input: ProjectToggleInput,
+  options: {
+    env?: Record<string, string | undefined>;
+    fetchImpl?: typeof fetch;
+  } = {},
+): Promise<WriteBackResult> {
+  const { env = process.env, fetchImpl = globalThis.fetch } = options;
+
+  if (!input || typeof input !== 'object') {
+    return { ok: false, statusCode: 400, error: 'Request body must be a JSON object' };
+  }
+  if (!isValidNotionId(input.pageId)) {
+    return { ok: false, statusCode: 400, error: 'Invalid Notion pageId' };
+  }
+  if (typeof input.publicApproval !== 'boolean') {
+    return { ok: false, statusCode: 400, error: 'publicApproval must be a boolean' };
+  }
+
+  const creds = resolveNotionCredentials({
+    allowLocalVault: !(import.meta.env?.PROD === true || env.NODE_ENV === 'production'),
+    env,
+  });
+
+  if (!creds.token) {
+    return { ok: false, statusCode: 500, error: creds.diagnosticError || 'NOTION_TOKEN is not configured' };
+  }
+
+  try {
+    const current = await notionJson(creds.token, `/pages/${input.pageId}`, { method: 'GET' }, fetchImpl);
+    const summary = extractSummary(current);
+    if (input.expectedLastEdited && summary.lastEdited !== input.expectedLastEdited) {
+      return {
+        ok: false,
+        conflict: true,
+        statusCode: 409,
+        error: `Conflict: project record changed at ${summary.lastEdited}`,
+        page: summary,
+      };
+    }
+
+    await notionJson(
+      creds.token,
+      `/pages/${input.pageId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          properties: {
+            'Public Approval': { checkbox: input.publicApproval },
+          },
+        }),
+      },
+      fetchImpl,
+    );
+
+    const verified = await notionJson(creds.token, `/pages/${input.pageId}`, { method: 'GET' }, fetchImpl);
+    return { ok: true, statusCode: 200, page: extractSummary(verified) };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: 502,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 /**
  * Neutralizes CSV spreadsheet formula injection (=, +, -, @) and escapes quotes.
  */
