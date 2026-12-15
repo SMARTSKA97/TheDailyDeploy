@@ -53,6 +53,10 @@ for (const p of snapshot.publications) {
             <td>
               <strong>{m.title}</strong>
               <div class="mono muted" style="font-size: 0.74rem;">{m.stableId || m.pageId}</div>
+              <div style="display: flex; gap: 0.4rem; margin-top: 0.4rem; align-items: center;">
+                <a class="btn" href={`/api/studio/media/notion-file/${m.pageId}/`} target="_blank" rel="noopener noreferrer" style="padding: 0.2rem 0.5rem; font-size: 0.74rem;">Preview Attachment</a>
+                <a class="btn" href={`/api/studio/media/notion-file/${m.pageId}/?download=1`} style="padding: 0.2rem 0.5rem; font-size: 0.74rem;">Download</a>
+              </div>
             </td>
             <td class="mono">{refCounts.get(m.pageId) || 0}</td>
             <td>

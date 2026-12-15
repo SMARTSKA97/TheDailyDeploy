@@ -827,6 +827,24 @@ export const MOCK_JOURNAL_ENTRIES: JournalEntry[] = [
 
 export const MOCK_CHANGELOG: ChangelogRelease[] = [
   {
+    version: '2.5.0',
+    date: '2026-12-15',
+    projectSlug: 'daily-deploy-web',
+    projectName: 'Daily Deploy Web',
+    summary: 'Streamlined Weekly Review, private visual previews and downloads, project-wise backlog filtering, and weekly automation reports.',
+    features: [
+      'Redesigned Weekly Review to show finished LinkedIn, X, Facebook, DEV Community, and Daily Deploy posts front and center with instant platform tabs and inline editing',
+      'Added private preview and one-click download for visual assets attached in Notion without exposing private drafts publicly',
+      'Upgraded Content Backlog with project-by-project summaries, recent vs. historical filters, and a quick view of unused story candidates',
+      'Added Weekly Automation Reports showing live story inventory and publishing reserve coverage across all 13 projects',
+    ],
+    fixes: [
+      'Kept internal story-selection scores clearly separated from human approval and editorial readiness',
+      'Improved reliability when previewing and downloading time-limited Notion image attachments',
+    ],
+    isSyntheticMock: true,
+  },
+  {
     version: '2.4.0',
     date: '2026-12-15',
     projectSlug: 'daily-deploy-web',

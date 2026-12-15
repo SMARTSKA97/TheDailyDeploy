@@ -1,0 +1,92 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+const storyIdsWithDrafts = new Set(snapshot.calendar.flatMap((c) => c.storyIds || []));
+const unusedStories = snapshot.stories.filter((s) => !storyIdsWithDrafts.has(s.pageId));
+
+const byPlatform: Record<string, { total: number; draft: number; scheduled: number; published: number }> = {};
+for (const c of snapshot.calendar) {
+  const p = c.platform || 'Unassigned';
+  if (!byPlatform[p]) byPlatform[p] = { total: 0, draft: 0, scheduled: 0, published: 0 };
+  byPlatform[p].total++;
+  if (c.status === 'Scheduled') byPlatform[p].scheduled++;
+  else if (c.status === 'Published') byPlatform[p].published++;
+  else byPlatform[p].draft++;
+}
+---
+<StudioLayout title="Weekly Automation Reports" session={session}>
+  <h1>Weekly Automation Reports</h1>
+  <p class="lead">Live Developer Intelligence pipeline inventory, reserve coverage, and editorial readiness (computed directly from Notion).</p>
+
+  <div class="stats-grid">
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.stories.length}</div>
+      <div class="stat-label">Engineering Stories</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{unusedStories.length}</div>
+      <div class="stat-label">Unused Candidates</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.calendar.length}</div>
+      <div class="stat-label">Platform Drafts</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.publications.length}</div>
+      <div class="stat-label">Daily Deploy Articles</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.media.length}</div>
+      <div class="stat-label">Notion Media Assets</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.journal.length}</div>
+      <div class="stat-label">Journal Commits</div>
+    </div>
+  </div>
+
+  <div class="grid grid-2" style="margin-top: 1.5rem;">
+    <section class="card">
+      <h2>Platform Reserve Coverage</h2>
+      <table class="studio-table">
+        <thead>
+          <tr><th>Platform</th><th>Total</th><th>Draft/Review</th><th>Scheduled</th><th>Published</th></tr>
+        </thead>
+        <tbody>
+          {Object.entries(byPlatform).map(([plat, counts]) => (
+            <tr>
+              <td>{plat}</td>
+              <td class="mono">{counts.total}</td>
+              <td class="mono">{counts.draft}</td>
+              <td class="mono">{counts.scheduled}</td>
+              <td class="mono">{counts.published}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Project Story Inventory ({snapshot.projects.length} Projects)</h2>
+      <table class="studio-table">
+        <thead><tr><th>Project</th><th>Stories</th></tr></thead>
+        <tbody>
+          {Object.entries(snapshot.metrics.projectStoryCounts)
+            .sort((a, b) => b[1] - a[1])
+            .map(([proj, count]) => (
+              <tr><td>{proj}</td><td class="mono">{count}</td></tr>
+            ))}
+        </tbody>
+      </table>
+    </section>
+  </div>
+</StudioLayout>

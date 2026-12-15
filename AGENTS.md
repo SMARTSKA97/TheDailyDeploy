@@ -27,3 +27,10 @@ This repository (`TheDailyDeploy`) is the public developer portfolio, engineerin
 - `npm run sync:fixtures` — Run publishing pipeline against offline mock fixtures (dry-run).
 - `npm run sync:dry` — Run publishing pipeline in dry-run mode (uses Notion if `NOTION_TOKEN` is set, otherwise fixtures).
 - `npm run verify-deploy` — Verify built `./dist/` or live `--url` deployment.
+
+
+## Private task capture
+
+Logical project: Daily Deploy. Repository key: TheDailyDeploy. For meaningful development, consult the trusted local DeveloperIntelligence workspace's DEVELOPMENT_CAPTURE.md if available. Respect the central processing restriction. Hand off through the private capture interface only when available and authorized. Never edit central files directly. If unavailable, report missed capture privately and continue the application task.
+
+Reuse the project task slug across sessions, branches and sibling repositories. Record sanitized problem, requirements, prior behavior, alternatives actually discussed, implementation decisions, affected components, challenges, actual checks and results, limitations and synthetic visual opportunities. Send incremental events via the documented capture command at start and completion. Include each actual commit SHA and repository key. After a successful push request remote verification. Keep incomplete work open. Do not invent context, run editorial generation, or publish. Never place session details, credentials, private paths or personal data in application files.

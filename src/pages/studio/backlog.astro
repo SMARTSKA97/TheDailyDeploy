@@ -11,35 +11,92 @@ const runtimeEnv = await getRuntimeEnv();
 const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
 
 const projectMap = new Map(snapshot.projects.map((p) => [p.pageId, p.title]));
-const journalToProject = new Map(snapshot.journal.map((j) => [j.pageId, j.projectIds[0]]));
+const journalMap = new Map(snapshot.journal.map((j) => [j.pageId, j]));
+const storyIdsWithDrafts = new Set(snapshot.calendar.flatMap((c) => c.storyIds || []));
 
-// Assign project-specific episode numbers deterministically by developed/lastEdited order
+const cutoffMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
 const episodeCounters = new Map<string, number>();
-const storiesWithEpisodes = [...snapshot.stories]
+
+const storiesWithMeta = [...snapshot.stories]
   .sort((a, b) => Date.parse(a.lastEdited) - Date.parse(b.lastEdited))
   .map((s) => {
-    const projId = journalToProject.get(s.journalIds[0]);
+    const j = journalMap.get(s.journalIds[0]);
+    const projId = j?.projectIds?.[0];
     const projectName = (projId && projectMap.get(projId)) || 'Unassigned';
     const ep = (episodeCounters.get(projectName) || 0) + 1;
     episodeCounters.set(projectName, ep);
-    return { ...s, projectName, episode: ep };
+
+    const dateMatch = /\b(20\d{2}-\d{2}-\d{2})\b/.exec(s.title);
+    const devDate = j?.developedAt || (dateMatch ? dateMatch[1] : s.lastEdited.slice(0, 10));
+    const devMs = Date.parse(devDate);
+    const recency = !Number.isNaN(devMs) && devMs >= cutoffMs ? 'recent' : 'historical';
+    const hasDrafts = storyIdsWithDrafts.has(s.pageId);
+
+    return {
+      ...s,
+      projectName,
+      episode: ep,
+      devDate,
+      recency,
+      hasDrafts,
+    };
   })
   .reverse();
 
-const projectNames = Array.from(new Set(storiesWithEpisodes.map((s) => s.projectName))).sort();
-const statuses = Array.from(new Set(storiesWithEpisodes.map((s) => s.status || 'Draft'))).sort();
+const unusedCount = storiesWithMeta.filter((s) => !s.hasDrafts).length;
+const recentCount = storiesWithMeta.filter((s) => s.recency === 'recent').length;
+const projectNames = Array.from(new Set(storiesWithMeta.map((s) => s.projectName))).sort();
+const statuses = Array.from(new Set(storiesWithMeta.map((s) => s.status || 'Draft'))).sort();
+
+const projectSummary = projectNames.map((name) => {
+  const list = storiesWithMeta.filter((s) => s.projectName === name);
+  return {
+    name,
+    total: list.length,
+    unused: list.filter((s) => !s.hasDrafts).length,
+    recent: list.filter((s) => s.recency === 'recent').length,
+  };
+});
 ---
 <StudioLayout title="Historical Backlog" session={session}>
-  <h1>Historical Content &amp; Backlog</h1>
-  <p class="lead">Searchable archive of engineering stories with project episode numbering and confirmation status. Press <code>/</code> to search.</p>
+  <h1>Project-Wise Content Backlog ({storiesWithMeta.length})</h1>
+  <p class="lead">
+    {unusedCount} unused candidates &middot; {storiesWithMeta.length - unusedCount} active reserve stories &middot; {recentCount} recent (14d). Press <code>/</code> to search.
+  </p>
+
+  <section class="card" style="margin-bottom: 1.25rem; overflow-x: auto;">
+    <h2 style="font-size: 1rem; margin-bottom: 0.6rem;">Project Breakdown</h2>
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+      {projectSummary.map((p) => (
+        <button
+          type="button"
+          class="filter-pill proj-quick-btn"
+          data-proj={p.name}
+          title={`${p.total} total (${p.unused} unused, ${p.recent} recent)`}
+        >
+          {p.name}: {p.total} ({p.unused} unused)
+        </button>
+      ))}
+    </div>
+  </section>
 
   <div class="filter-bar">
-    <input id="backlog-search" class="search-input" type="search" placeholder="Search stories or episodes..." aria-label="Search backlog" />
-    <select id="backlog-project" class="search-input" style="flex: 0 1 180px;" aria-label="Filter by project">
+    <input id="backlog-search" class="search-input" type="search" placeholder="Search stories, dates, or episodes..." aria-label="Search backlog" />
+    <select id="backlog-project" class="search-input" style="flex: 0 1 170px;" aria-label="Filter by project">
       <option value="all">All Projects</option>
       {projectNames.map((p) => <option value={p}>{p}</option>)}
     </select>
-    <select id="backlog-status" class="search-input" style="flex: 0 1 160px;" aria-label="Filter by status">
+    <select id="backlog-recency" class="search-input" style="flex: 0 1 160px;" aria-label="Filter recent vs historical">
+      <option value="all">Recent &amp; Historical</option>
+      <option value="recent">Recent (Last 14d)</option>
+      <option value="historical">Historical (&gt; 14d)</option>
+    </select>
+    <select id="backlog-usage" class="search-input" style="flex: 0 1 175px;" aria-label="Filter candidate usage">
+      <option value="all">All Candidates</option>
+      <option value="unused">Unused Candidates ({unusedCount})</option>
+      <option value="active">Active Reserve ({storiesWithMeta.length - unusedCount})</option>
+    </select>
+    <select id="backlog-status" class="search-input" style="flex: 0 1 140px;" aria-label="Filter by status">
       <option value="all">All Statuses</option>
       {statuses.map((s) => <option value={s}>{s}</option>)}
     </select>
@@ -49,31 +106,38 @@ const statuses = Array.from(new Set(storiesWithEpisodes.map((s) => s.status || '
     <table class="studio-table">
       <thead>
         <tr>
-          <th>Episode</th>
+          <th>Ep</th>
           <th>Project</th>
+          <th>Developed</th>
           <th>Story Title</th>
+          <th>Reserve</th>
           <th>Status</th>
-          <th>Rev</th>
           <th>Actions</th>
         </tr>
       </thead>
       <tbody>
-        {storiesWithEpisodes.map((s) => (
+        {storiesWithMeta.map((s) => (
           <tr
             class="backlog-row"
-            data-search={`${s.title} ${s.projectName} #${s.episode} ${s.status}`.toLowerCase()}
+            data-search={`${s.title} ${s.projectName} #${s.episode} ${s.devDate} ${s.status}`.toLowerCase()}
             data-project={s.projectName}
+            data-recency={s.recency}
+            data-usage={s.hasDrafts ? 'active' : 'unused'}
             data-status={s.status || 'Draft'}
           >
             <td class="mono">#{s.episode}</td>
             <td>{s.projectName}</td>
+            <td class="mono" style="font-size: 0.8rem;">{s.devDate.slice(0, 10)}</td>
             <td><a href={`/studio/stories/${s.pageId}/`}>{s.title}</a></td>
+            <td>
+              <span class={`badge ${s.hasDrafts ? 'badge-accent' : ''}`}>
+                {s.hasDrafts ? 'In Reserve' : 'Unused'}
+              </span>
+            </td>
             <td><span class="badge">{s.status || 'Draft'}</span></td>
-            <td class="mono">{s.revision ?? 1}</td>
             <td>
               <a class="mono" href={`/studio/review/?scope=all&storyId=${s.pageId}`}>Review</a> &middot;
-              <a class="mono" href={`/studio/stories/${s.pageId}/`}>Variants</a> &middot;
-              <a class="mono" href={`/studio/editor/${s.pageId}/?kind=story`}>Edit</a>
+              <a class="mono" href={`/studio/stories/${s.pageId}/`}>Variants</a>
             </td>
           </tr>
         ))}
@@ -85,22 +149,44 @@ const statuses = Array.from(new Set(storiesWithEpisodes.map((s) => s.status || '
     (function () {
       var search = document.getElementById('backlog-search');
       var proj = document.getElementById('backlog-project');
+      var rec = document.getElementById('backlog-recency');
+      var usage = document.getElementById('backlog-usage');
       var stat = document.getElementById('backlog-status');
       var rows = document.querySelectorAll('.backlog-row');
+
       function filter() {
         var q = (search && search.value || '').trim().toLowerCase();
         var p = proj ? proj.value : 'all';
+        var r = rec ? rec.value : 'all';
+        var u = usage ? usage.value : 'all';
         var s = stat ? stat.value : 'all';
-        rows.forEach(function (r) {
-          var hay = r.getAttribute('data-search') || '';
-          var rp = r.getAttribute('data-project') || '';
-          var rs = r.getAttribute('data-status') || '';
-          var show = (!q || hay.indexOf(q) !== -1) && (p === 'all' || rp === p) && (s === 'all' || rs === s);
-          r.style.display = show ? '' : 'none';
+        rows.forEach(function (row) {
+          var hay = row.getAttribute('data-search') || '';
+          var rp = row.getAttribute('data-project') || '';
+          var rr = row.getAttribute('data-recency') || '';
+          var ru = row.getAttribute('data-usage') || '';
+          var rs = row.getAttribute('data-status') || '';
+          var show =
+            (!q || hay.indexOf(q) !== -1) &&
+            (p === 'all' || rp === p) &&
+            (r === 'all' || rr === r) &&
+            (u === 'all' || ru === u) &&
+            (s === 'all' || rs === s);
+          row.style.display = show ? '' : 'none';
         });
       }
-      [search, proj, stat].forEach(function (el) {
+
+      [search, proj, rec, usage, stat].forEach(function (el) {
         if (el) el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', filter);
+      });
+
+      document.querySelectorAll('.proj-quick-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (!proj) return;
+          var target = btn.getAttribute('data-proj') || 'all';
+          proj.value = proj.value === target ? 'all' : target;
+          filter();
+        });
       });
     })();
   </script>

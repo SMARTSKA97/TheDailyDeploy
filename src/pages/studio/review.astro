@@ -302,9 +302,15 @@ const webReadyCount = snapshot.publications.filter((p) => p.status === 'Availabl
                       <span class={`badge ${m.status === 'Cleared' ? 'badge-accent' : ''}`}>{m.status || 'Private'}</span>
                       <div style="font-weight: 600; font-size: 0.86rem; margin-top: 0.3rem;">{m.title}</div>
                       <div class="muted" style="font-size: 0.78rem;">Alt: {m.alt || 'Missing alt text'}</div>
-                      {m.status === 'Cleared' && m.assetUrl && (
-                        <img src={m.assetUrl} alt={m.alt || m.title} style="max-height: 110px; width: 100%; object-fit: cover; border-radius: 4px; margin-top: 0.4rem;" loading="lazy" />
-                      )}
+                      <img
+                        src={m.status === 'Cleared' && m.assetUrl ? m.assetUrl : `/api/studio/media/notion-file/${m.pageId}/`}
+                        alt={m.alt || m.title}
+                        style="max-height: 110px; width: 100%; object-fit: contain; border-radius: 4px; margin-top: 0.4rem;"
+                        loading="lazy"
+                      />
+                      <div style="margin-top: 0.35rem;">
+                        <a class="btn" href={`/api/studio/media/notion-file/${m.pageId}/?download=1`} style="padding: 0.2rem 0.5rem; font-size: 0.74rem;">Download</a>
+                      </div>
                     </div>
                   ))}
                   {matchedDiMedia.map((dm) => (
