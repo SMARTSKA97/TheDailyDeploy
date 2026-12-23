@@ -1,0 +1,143 @@
+---
+interface Props {
+  id: string;
+}
+
+const { id: rawId } = Astro.props;
+
+// Map Daily Deploy slugs to portfolio Art.astro IDs.
+const aliasMap: Record<string, string> = {
+  'live-financial-planner': 'financial-planner',
+  'homelab-infrastructure': 'homelab',
+  'ultra-yatra-blog': 'ultra-yatra',
+  'daily-deploy-web': 'daily-deploy',
+  'developer-intelligence': 'developerintelligence',
+};
+const id = aliasMap[rawId] ?? rawId;
+
+const seq = (n: number) => Array.from({ length: n }, (_, i) => i);
+const colors = ['#b9ed74', '#74d8c1', '#98adff', '#efb57d', '#d5a1fd'];
+const color = colors[[...id].reduce((s, c) => s + c.charCodeAt(0), 0) % 5];
+const chart = ['financial-planner', 'cyclinganalyser', 'ultra-yatra'].includes(id);
+const hubCount = id === 'lifeos' ? 8 : id === 'homelab' ? 4 : 6;
+---
+
+<svg
+  class="art project-card-art"
+  aria-hidden="true"
+  viewBox="0 0 360 170"
+  style={`color:${color}`}
+  fill="none"
+  stroke="currentColor"
+>
+  {seq(17).map((i) => (
+    <path opacity=".09" d={`M${i * 22} 0v170 M0 ${i * 22}h360`} />
+  ))}
+  {chart ? (
+    seq(id === 'ultra-yatra' ? 19 : 3).map((i) => (
+      <polyline
+        opacity={1 - i * 0.04}
+        stroke-width={i ? 1 : 2.5}
+        points={seq(90)
+          .map((j) =>
+            [
+              j * 4,
+              id === 'ultra-yatra'
+                ? 120 +
+                  i * 2 -
+                  87 * Math.exp(-(((j - 54 - i * 0.4) / 14) ** 2)) -
+                  44 * Math.exp(-(((j - 25) / 10) ** 2)) +
+                  6 * Math.sin(j / 2 + i * 0.2)
+                : id === 'cyclinganalyser'
+                  ? 113 - (j % 24 > 8 ? 63 : 0) + Math.sin(j * 4) * 9 + i * 5
+                  : 131 - j + 11 * Math.sin(j / 5) + 6 * Math.cos(j / 2) + i * 9,
+            ].join(',')
+          )
+          .join(' ')}
+      />
+    ))
+  ) : id === 'healthos' ? (
+    seq(5).map((i) => (
+      <circle
+        cx="180"
+        cy="85"
+        r={26 + i * 10}
+        stroke-width="6"
+        stroke-linecap="round"
+        stroke-dasharray={`${85 + i * 50} 500`}
+        transform={`rotate(${i * 30 - 90} 180 85)`}
+        opacity={1 - i * 0.13}
+      />
+    ))
+  ) : id === 'cubetrainer' ? (
+    <g transform="translate(180 84)">
+      {[0, 120, 240].map((a) => (
+        <g transform={`rotate(${a}) matrix(1 -.56 1 .56 0 0)`}>
+          {seq(9).map((i) => (
+            <rect
+              x={(i % 3) * 19}
+              y={Math.floor(i / 3) * 19}
+              width="16"
+              height="16"
+              rx="2"
+              fill="currentColor"
+              opacity={0.2 + a / 480 + (i % 3) * 0.1}
+            />
+          ))}
+        </g>
+      ))}
+    </g>
+  ) : id === 'zenigma' || id === 'daily-deploy' ? (
+    seq(id === 'zenigma' ? 25 : 105).map((i) => {
+      const n = id === 'zenigma' ? 5 : 15;
+      const size = n === 5 ? 26 : 18;
+      return (
+        <rect
+          x={181 - (n * size) / 2 + (i % n) * size}
+          y={21 + Math.floor(i / n) * size}
+          width={size - 4}
+          height={size - 4}
+          rx="3"
+          fill="currentColor"
+          opacity={0.13 + ((i * 7) % 11) / 14}
+        />
+      );
+    })
+  ) : id === 'chronora' ? (
+    <g>
+      <circle cx="180" cy="85" r="62" stroke-dasharray="2 5" />
+      <circle cx="180" cy="85" r="51" stroke-width="5" stroke-dasharray="220 500" />
+      <path d="M180 45V85L211 100" stroke-width="3" />
+    </g>
+  ) : id === 'mdviewer' ? (
+    <g>
+      <rect x="65" y="24" width="230" height="122" rx="9" />
+      <path d="M180 24v122M80 52h74M195 52h82" stroke-width="6" />
+      {seq(5).map((i) => (
+        <path
+          d={`M80 ${74 + i * 12}h${61 + (i % 2) * 21}m${54 - (i % 2) * 21} 0h${80 - i * 6}`}
+        />
+      ))}
+    </g>
+  ) : id === 'groupcart' ? (
+    <g stroke-width="3">
+      <path d="M110 41h22l15 67h83l14-49H136M147 84h90" />
+      <circle cx="159" cy="125" r="7" />
+      <circle cx="216" cy="125" r="7" />
+      <path d="M187 25v23M175 36h24" />
+    </g>
+  ) : (
+    seq(hubCount).map((i) => {
+      const angle = (i * 6.28) / hubCount;
+      const x = 180 + 104 * Math.cos(angle);
+      const y = 85 + 55 * Math.sin(angle);
+      return (
+        <g>
+          <path d={`M180 85L${x} ${y}`} />
+          <rect x={x - 16} y={y - 11} width="32" height="22" rx="5" fill="var(--surface)" />
+          <circle cx="180" cy="85" r="14" fill="currentColor" />
+        </g>
+      );
+    })
+  )}
+</svg>

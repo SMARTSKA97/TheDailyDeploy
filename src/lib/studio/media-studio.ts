@@ -23,19 +23,22 @@ const DI_VOICE_MANIFEST = path.join(DI_ROOT, 'editorial-media', 'voice', 'manife
  * Never assumes remote availability when url is null.
  */
 export function loadDeveloperIntelligenceMediaManifest(
-  manifestPath = DI_VOICE_MANIFEST,
-  diRoot = DI_ROOT,
+  manifestPath = process.env?.DI_MEDIA_MANIFEST_PATH || DI_VOICE_MANIFEST,
+  diRoot = process.env?.DI_ROOT || DI_ROOT,
+  allowInProd = false,
 ): DiMediaManifestEntry[] {
-  if (import.meta.env?.PROD || !fs.existsSync(manifestPath)) {
+  if ((import.meta.env?.PROD && !allowInProd) || !fs.existsSync(manifestPath)) {
     return [];
   }
   try {
     const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     if (!Array.isArray(raw)) return [];
+    const allowedRoot = path.resolve(diRoot);
     return raw.map((item: any) => {
       const rel = String(item.file || '');
-      const resolved = path.resolve(diRoot, rel);
-      const insideVoice = resolved.startsWith(path.join(diRoot, 'editorial-media', 'voice'));
+      const resolved = path.resolve(allowedRoot, rel);
+      const insideRoot =
+        resolved === allowedRoot || resolved.startsWith(`${allowedRoot}${path.sep}`);
       return {
         topic: String(item.topic || ''),
         file: rel,
@@ -45,7 +48,7 @@ export function loadDeveloperIntelligenceMediaManifest(
         state: String(item.state || 'Private'),
         url: typeof item.url === 'string' ? item.url : null,
         proposedPath: String(item.proposedPath || ''),
-        localAvailable: insideVoice && fs.existsSync(resolved),
+        localAvailable: Boolean(rel) && insideRoot && fs.existsSync(resolved),
       };
     });
   } catch {

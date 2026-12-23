@@ -1,5 +1,8 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import ProjectArt from '../../components/ProjectArt.astro';
+import JournalCard from '../../components/JournalCard.astro';
+import ArticleCard from '../../components/ArticleCard.astro';
 import { contentProvider } from '../../lib/content';
 
 export function getStaticPaths() {
@@ -10,76 +13,237 @@ export function getStaticPaths() {
 }
 
 const { project } = Astro.props;
+
+const slugTerms = project.slug.toLowerCase().split('-').filter((w) => w.length > 3);
+const relatedJournal = contentProvider
+  .getJournalEntries()
+  .filter(
+    (j) =>
+      j.projectSlug === project.slug ||
+      j.tags.some((t) => slugTerms.includes(t.toLowerCase()))
+  )
+  .slice(0, 6);
+
+const relatedArticles = contentProvider
+  .getArticles()
+  .filter(
+    (a) =>
+      a.tags.some((t) =>
+        project.technologies.map((tech) => tech.toLowerCase()).includes(t.toLowerCase())
+      ) || slugTerms.some((term) => a.title.toLowerCase().includes(term))
+  )
+  .slice(0, 4);
+
+const hasWriting = relatedJournal.length > 0 || relatedArticles.length > 0;
 ---
 <BaseLayout title={project.name} description={project.summary}>
-  <nav aria-label="Breadcrumb" class="breadcrumb">
+  <nav aria-label="Breadcrumb" class="breadcrumb" style="margin-bottom: 1rem;">
     <a href="/projects/">Projects</a>
     <span aria-hidden="true">/</span>
     <span>{project.name}</span>
   </nav>
 
-  <section class="page-header reveal">
-    <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-      <h1 style="margin-bottom: 0;">{project.name}</h1>
+  <section class="page-header" style="border-bottom: none; padding-bottom: 0;">
+    <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 10px;">
+      <p class="eyebrow">
+        <span class="eyebrow-dot" aria-hidden="true"></span>
+        <span>{project.category || 'Engineering project'}</span>
+      </p>
       <span class={`badge ${project.status === 'Active' ? 'badge-accent' : ''}`}>{project.status}</span>
     </div>
-    <p class="lead" style="margin-top: 0.65rem;">{project.tagline}</p>
-    <p class="muted" style="max-width: 72ch; margin-bottom: 0;">{project.summary}</p>
+    <h1 style="margin: 0 0 12px;">{project.name}<span class="pub-accent-dot">.</span></h1>
+    <p class="lead" style="margin: 0 0 10px;">{project.tagline}</p>
+    <p class="muted" style="max-width: 68ch; margin: 0;">{project.summary}</p>
 
-    <div class="badge-row" style="margin-top: 1rem;">
+    <div class="badge-row" style="margin-top: 1.1rem;">
       {project.technologies.map((tech) => (
         <span class="badge">{tech}</span>
       ))}
     </div>
 
-    <div class="hero-actions" style="margin-top: 1.25rem;">
-      {project.repoUrl && (
-        <a class="btn" href={project.repoUrl} target="_blank" rel="noopener noreferrer">Source Repository</a>
-      )}
+    <div class="pub-hero-actions" style="margin-top: 1.35rem;">
       {project.liveUrl && (
-        <a class="btn btn-primary" href={project.liveUrl} target="_blank" rel="noopener noreferrer">Live Deployment</a>
+        <a class="btn btn-primary" href={project.liveUrl} target="_blank" rel="noopener noreferrer">Live deployment ↗</a>
+      )}
+      {project.repoUrl && (
+        <a class="btn" href={project.repoUrl} target="_blank" rel="noopener noreferrer">Source repository ↗</a>
       )}
     </div>
+
+    <figure class="proj-hero-media">
+      {project.image ? (
+        <>
+          <img
+            src={project.image}
+            alt={project.imageAlt || `${project.name} preview`}
+            loading="eager"
+            decoding="async"
+            onerror="this.remove(); this.nextElementSibling && (this.nextElementSibling.hidden = false);"
+          />
+          <div hidden><ProjectArt id={project.slug} /></div>
+        </>
+      ) : (
+        <ProjectArt id={project.slug} />
+      )}
+    </figure>
   </section>
 
-  <section class="section" aria-labelledby="arch-heading">
-    <h2 id="arch-heading">System Architecture</h2>
-    <p class="muted" style="max-width: 72ch;">{project.architecture.overview}</p>
+  <div class="proj-tabs" role="tablist" aria-label={`${project.name} sections`}>
+    <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true" data-proj-tab="overview">
+      Overview &amp; Case study
+    </button>
+    <button type="button" role="tab" id="tab-arch" aria-controls="panel-arch" aria-selected="false" data-proj-tab="arch">
+      Architecture &amp; Flow
+    </button>
+    <button type="button" role="tab" id="tab-roadmap" aria-controls="panel-roadmap" aria-selected="false" data-proj-tab="roadmap">
+      Roadmap ({project.roadmap.length})
+    </button>
+    <button type="button" role="tab" id="tab-writing" aria-controls="panel-writing" aria-selected="false" data-proj-tab="writing">
+      Journal &amp; Articles ({relatedJournal.length + relatedArticles.length})
+    </button>
+  </div>
 
-    <div class="grid grid-3" style="margin-top: 1rem;">
+  <!-- Tab 1: Overview & Case study -->
+  <section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" style="padding: 8px 0 40px;">
+    {project.highlight && (
+      <div class="proj-highlight">
+        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span>Key design detail</span></p>
+        <h3>{project.highlight[0]}</h3>
+        <p style="margin: 0 0 8px; max-width: 68ch;">{project.highlight[1]}</p>
+        <p class="muted" style="margin: 0; max-width: 68ch; font-size: 0.94rem;">{project.highlight[2]}</p>
+      </div>
+    )}
+
+    {project.caseStudy && project.caseStudy.length > 0 ? (
+      <div class="prose" style="margin-top: 24px;">
+        {project.caseStudy.map((sec) => (
+          <div style="margin-bottom: 24px;">
+            <h2 style="font-size: clamp(22px, 2.6vw, 30px); margin: 0 0 10px;">{sec.heading}</h2>
+            <p class="muted" style="margin: 0;">{sec.body}</p>
+          </div>
+        ))}
+      </div>
+    ) : (
+      <div class="prose" style="margin-top: 20px;">
+        <p>{project.summary}</p>
+        <p class="muted">Architecture details and related engineering logs are available in the adjacent tabs.</p>
+      </div>
+    )}
+  </section>
+
+  <!-- Tab 2: Architecture & Flow (with Mermaid) -->
+  <section id="panel-arch" role="tabpanel" aria-labelledby="tab-arch" hidden style="padding: 8px 0 40px;">
+    <p class="lead" style="margin-bottom: 18px;">{project.architecture.overview}</p>
+
+    {project.architecture.mermaid && (
+      <div class="mermaid" aria-label={`${project.name} architecture diagram`}>
+        {project.architecture.mermaid}
+      </div>
+    )}
+
+    <div class="grid grid-3" style="margin-top: 1.25rem;">
       {project.architecture.components.map((comp) => (
         <div class="card">
           <h3>{comp.name}</h3>
-          <p class="muted" style="margin: 0; font-size: 0.9rem;">{comp.role}</p>
+          <p class="muted" style="margin: 0; font-size: 0.92rem;">{comp.role}</p>
         </div>
       ))}
     </div>
 
     <div class="card" style="margin-top: 1.25rem;">
-      <h3>Data &amp; Execution Flow</h3>
-      <ol style="margin: 0.5rem 0 0; padding-left: 1.25rem;">
+      <h3 style="margin-bottom: 10px;">Data &amp; Execution Flow</h3>
+      <ol style="margin: 0; padding-left: 1.25rem;">
         {project.architecture.dataFlow.map((step) => (
-          <li class="mono" style="margin-bottom: 0.35rem;">{step}</li>
+          <li class="mono" style="margin-bottom: 0.45rem; font-size: 0.86rem;">{step}</li>
         ))}
       </ol>
     </div>
   </section>
 
-  {project.roadmap.length > 0 && (
-    <section class="section" aria-labelledby="proj-roadmap-heading">
-      <h2 id="proj-roadmap-heading">Project Roadmap</h2>
+  <!-- Tab 3: Roadmap -->
+  <section id="panel-roadmap" role="tabpanel" aria-labelledby="tab-roadmap" hidden style="padding: 8px 0 40px;">
+    {project.roadmap.length > 0 ? (
       <div class="grid grid-2">
         {project.roadmap.map((item) => (
-          <div class="card">
-            <div style="display: flex; justify-content: space-between; gap: 0.5rem;">
+          <article class="card">
+            <div class="card-meta">
               <span class="mono muted">{item.targetQuarter}</span>
-              <span class={`badge ${item.status === 'Shipped' ? 'badge-accent' : ''}`}>{item.status}</span>
+              <span class={`badge ${item.status === 'Shipped' ? 'badge-accent' : ''}`}>
+                <span class="roadmap-dot" data-status={item.status} aria-hidden="true"></span>
+                {item.status}
+              </span>
             </div>
-            <h3 style="margin-top: 0.4rem;">{item.title}</h3>
-            <p class="muted" style="margin: 0; font-size: 0.9rem;">{item.description}</p>
-          </div>
+            <h3 style="margin-top: 0.5rem;">{item.title}</h3>
+            <p class="muted" style="margin: 0; font-size: 0.92rem;">{item.description}</p>
+          </article>
         ))}
       </div>
-    </section>
-  )}
+    ) : (
+      <p class="empty-state">No public roadmap milestones listed for {project.name} yet. Check the <a href="/roadmap/">full roadmap →</a></p>
+    )}
+  </section>
+
+  <!-- Tab 4: Related Journal & Articles -->
+  <section id="panel-writing" role="tabpanel" aria-labelledby="tab-writing" hidden style="padding: 8px 0 40px;">
+    {!hasWriting ? (
+      <p class="empty-state">No linked journal entries or articles yet. Explore <a href="/journal/">all journal entries</a> or <a href="/articles/">articles</a>.</p>
+    ) : (
+      <>
+        {relatedJournal.length > 0 && (
+          <div style="margin-bottom: 28px;">
+            <h2 style="font-size: 1.4rem; margin-bottom: 14px;">Journal entries</h2>
+            <div class="grid grid-2">
+              {relatedJournal.map((entry) => (
+                <JournalCard entry={entry} />
+              ))}
+            </div>
+          </div>
+        )}
+        {relatedArticles.length > 0 && (
+          <div>
+            <h2 style="font-size: 1.4rem; margin-bottom: 14px;">Related articles</h2>
+            <div class="grid grid-2">
+              {relatedArticles.map((article) => (
+                <ArticleCard article={article} />
+              ))}
+            </div>
+          </div>
+        )}
+      </>
+    )}
+  </section>
+
+  <script is:inline>
+    (function () {
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-proj-tab]'));
+      var panels = Array.prototype.slice.call(document.querySelectorAll('[role="tabpanel"]'));
+      function activate(name, pushHash) {
+        tabs.forEach(function (t) {
+          var active = t.getAttribute('data-proj-tab') === name;
+          t.setAttribute('aria-selected', String(active));
+        });
+        panels.forEach(function (p) {
+          p.hidden = p.id !== 'panel-' + name;
+        });
+        if (pushHash) history.replaceState(null, '', '#' + name);
+      }
+      tabs.forEach(function (t, idx) {
+        t.addEventListener('click', function () {
+          activate(t.getAttribute('data-proj-tab'), true);
+        });
+        t.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            var next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            next.focus();
+            activate(next.getAttribute('data-proj-tab'), true);
+          }
+        });
+      });
+      var initial = (location.hash || '').replace('#', '');
+      if (['overview', 'arch', 'roadmap', 'writing'].indexOf(initial) !== -1) {
+        activate(initial, false);
+      }
+    })();
+  </script>
 </BaseLayout>

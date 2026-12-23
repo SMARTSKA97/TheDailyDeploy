@@ -16,6 +16,7 @@
     "astro": "astro",
     "check": "astro check",
     "test": "node --test tests/*.test.mjs",
+    "sync:git": "node scripts/sync-git-activity.mjs",
     "sync:dry": "node scripts/publish-sync.mjs --dry-run",
     "sync:fixtures": "node scripts/publish-sync.mjs --source=fixtures --dry-run",
     "sync": "node scripts/publish-sync.mjs",

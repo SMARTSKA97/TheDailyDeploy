@@ -9,6 +9,12 @@ export interface ProjectArchitecture {
   overview: string;
   components: Array<{ name: string; role: string }>;
   dataFlow: string[];
+  mermaid?: string;
+}
+
+export interface ProjectCaseStudySection {
+  heading: string;
+  body: string;
 }
 
 export interface Project {
@@ -16,11 +22,16 @@ export interface Project {
   name: string;
   tagline: string;
   summary: string;
+  category?: string;
   status: 'Active' | 'Paused' | 'Archived';
   featured: boolean;
   technologies: string[];
   repoUrl?: string;
   liveUrl?: string;
+  image?: string;
+  imageAlt?: string;
+  highlight?: [string, string, string];
+  caseStudy?: ProjectCaseStudySection[];
   updatedAt: string;
   architecture: ProjectArchitecture;
   roadmap: RoadmapItem[];
@@ -128,5 +139,7 @@ export interface ContentProvider {
   getChangelog(): ChangelogRelease[];
   getRoadmap(): RoadmapItem[];
   getActivityHeatmap(days?: number): ActivityDay[];
+  getCommitHeatmap(days?: number): ActivityDay[];
+  getPublishingHeatmap(days?: number): ActivityDay[];
   getStats(): DevStats;
 }

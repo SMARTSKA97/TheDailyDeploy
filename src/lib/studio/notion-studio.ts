@@ -135,6 +135,42 @@ function getRelIds(props: any, key: string): string[] {
   return (props?.[key]?.relation || []).map((r: any) => r.id).filter(Boolean);
 }
 
+export interface NotionFileAttachment {
+  property: string;
+  name: string;
+  kind: 'file' | 'external';
+  url: string;
+  expiryTime: string | null;
+}
+
+function getFileAttachments(props: any): NotionFileAttachment[] {
+  const out: NotionFileAttachment[] = [];
+  if (!props || typeof props !== 'object') return out;
+  for (const [propName, propVal] of Object.entries(props as Record<string, any>)) {
+    if (propVal?.type !== 'files' || !Array.isArray(propVal.files)) continue;
+    for (const f of propVal.files) {
+      if (f?.type === 'file' && typeof f?.file?.url === 'string') {
+        out.push({
+          property: propName,
+          name: String(f.name || 'attachment'),
+          kind: 'file',
+          url: f.file.url,
+          expiryTime: typeof f.file.expiry_time === 'string' ? f.file.expiry_time : null,
+        });
+      } else if (f?.type === 'external' && typeof f?.external?.url === 'string') {
+        out.push({
+          property: propName,
+          name: String(f.name || 'attachment'),
+          kind: 'external',
+          url: f.external.url,
+          expiryTime: null,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 function simplifyPage(page: any) {
   const p = page.properties || {};
   return {
@@ -158,6 +194,11 @@ function simplifyPage(page: any) {
     clicks: getNum(p, 'Clicks'),
     assetUrl: p?.['Asset URL']?.url || null,
     alt: getText(p, 'Alt').trim(),
+    caption: getText(p, 'Caption').trim(),
+    credit: getText(p, 'Credit').trim() || getText(p, 'Provenance').trim(),
+    sha256: getText(p, 'SHA256').trim() || getText(p, 'Hash').trim(),
+    state: getSelect(p, 'State') || getSelect(p, 'Status'),
+    notionAttachments: getFileAttachments(p),
     markdown: getText(p, 'Markdown'),
     notes: getText(p, 'Notes'),
     projectIds: getRelIds(p, 'Project'),

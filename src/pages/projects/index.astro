@@ -5,82 +5,276 @@ import { contentProvider } from '../../lib/content';
 
 const projects = contentProvider.getProjects();
 const allTechs = Array.from(new Set(projects.flatMap((p) => p.technologies))).sort();
+const categoryCounts = new Map<string, number>();
+for (const p of projects) {
+  const c = p.category || 'Other';
+  categoryCounts.set(c, (categoryCounts.get(c) || 0) + 1);
+}
+const allCategories = [...categoryCounts.entries()]
+  .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  .map(([name]) => name);
+const primaryCategories = allCategories.slice(0, 3);
+const extraCategories = allCategories.slice(3);
 ---
-<BaseLayout title="Projects" description="Software engineering projects, system architectures, and technology stacks.">
-  <section class="page-header reveal">
-    <h1>Projects</h1>
-    <p class="lead" style="margin-bottom: 0;">Systems, developer tools, and static-first web architectures.</p>
+<BaseLayout title="Projects" description="Explore the applications, tools, and experiments I've built.">
+  <section class="page-header" style="border-bottom: none; padding-bottom: 12px;">
+    <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span>Selected work</span></p>
+    <h1>Projects<span class="pub-accent-dot">.</span> <span class="mono muted" style="font-size: 0.42em; font-weight: 500; vertical-align: middle;">{projects.length}</span></h1>
+    <p class="lead" style="margin-bottom: 0;">Explore the applications, tools, and websites I’ve built.</p>
   </section>
 
-  <div class="filter-bar reveal" role="region" aria-label="Filter projects">
-    <label class="skip-link" for="project-search">Search projects</label>
-    <input
-      id="project-search"
-      class="search-input"
-      type="search"
-      placeholder="Search projects by name, summary, or technology..."
-      aria-label="Search projects"
-    />
-    <button type="button" class="filter-pill active" data-tech-filter="all" aria-pressed="true">
-      All
-    </button>
-    {allTechs.map((tech) => (
-      <button
-        type="button"
-        class="filter-pill"
-        data-tech-filter={tech.toLowerCase()}
-        aria-pressed="false"
-      >
-        {tech}
-      </button>
-    ))}
+  <div class="proj-toolbar" role="region" aria-label="Filter projects">
+    <div class="proj-toolbar-row">
+      <label class="skip-link" for="project-search">Search projects</label>
+      <input
+        id="project-search"
+        class="search-input"
+        type="search"
+        placeholder="Search projects…"
+        aria-label="Search projects"
+      />
+      <details class="proj-filter-drawer" id="proj-filter-drawer">
+        <summary class="filter-pill">Filters ▾</summary>
+        <div class="proj-filter-panel">
+          {extraCategories.length > 0 && (
+            <div style="margin-bottom: 14px;">
+              <div class="mono muted" style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px;">
+                More categories
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                {extraCategories.map((cat) => (
+                  <button type="button" class="filter-pill" data-cat-filter={cat.toLowerCase()} aria-pressed="false">
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div class="mono muted" style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px;">
+            Technology
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+            <button type="button" class="filter-pill active" data-tech-filter="all" aria-pressed="true">Any</button>
+            {allTechs.map((tech) => (
+              <button type="button" class="filter-pill" data-tech-filter={tech.toLowerCase()} aria-pressed="false">
+                {tech}
+              </button>
+            ))}
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div class="proj-cat-row">
+      <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+        <button type="button" class="filter-pill active" data-cat-filter="all" aria-pressed="true">All</button>
+        {primaryCategories.map((cat) => (
+          <button type="button" class="filter-pill" data-cat-filter={cat.toLowerCase()} aria-pressed="false">
+            {cat}
+          </button>
+        ))}
+      </div>
+      <div class="pub-filter-meta">
+        <output id="projects-count">{projects.length} project{projects.length === 1 ? '' : 's'}</output>
+        <button type="button" id="projects-view-toggle" class="filter-pill" aria-pressed="false">List</button>
+        <button type="button" id="projects-reset" class="filter-pill" hidden>Clear filters</button>
+      </div>
+    </div>
   </div>
 
-  <div id="projects-grid" class="grid grid-3 reveal-stagger">
+  <div id="projects-grid" class="grid grid-3">
     {projects.map((project) => (
       <ProjectCard project={project} />
     ))}
   </div>
 
   <p id="projects-empty" class="empty-state" style="display: none;">
-    No projects match the selected filter.
+    No projects match the selected filters. Try clearing filters or searching a different keyword.
   </p>
 
   <script is:inline>
     (function () {
+      var grid = document.getElementById('projects-grid');
       var search = document.getElementById('project-search');
-      var buttons = document.querySelectorAll('[data-tech-filter]');
-      var cards = document.querySelectorAll('.project-card');
+      var countOut = document.getElementById('projects-count');
+      var viewBtn = document.getElementById('projects-view-toggle');
+      var resetBtn = document.getElementById('projects-reset');
+      var techBtns = Array.prototype.slice.call(document.querySelectorAll('[data-tech-filter]'));
+      var catBtns = Array.prototype.slice.call(document.querySelectorAll('[data-cat-filter]'));
+      var cards = Array.prototype.slice.call(document.querySelectorAll('.project-card'));
       var empty = document.getElementById('projects-empty');
-      var activeTech = 'all';
+
+      var params = new URLSearchParams(location.search);
+      var activeTech = (params.get('tech') || 'all').toLowerCase();
+      var activeCat = (params.get('cat') || 'all').toLowerCase();
+      var isList = params.get('view') === 'list';
+      try {
+        if (!params.has('view')) isList = localStorage.getItem('dd-projects-view') === 'list';
+      } catch (e) {}
+      if (search && params.get('q')) search.value = params.get('q') || '';
 
       function applyFilters() {
         var q = (search && search.value || '').trim().toLowerCase();
-        var visible = 0;
+        var scored = [];
         cards.forEach(function (card) {
+          var titleEl = card.querySelector('.card-title a');
+          var title = (titleEl && titleEl.textContent || '').trim().toLowerCase();
+          var descEl = card.querySelector('.card-desc');
+          var tagline = (descEl && descEl.textContent || '').trim().toLowerCase();
           var hay = card.getAttribute('data-search') || '';
-          var techs = (card.getAttribute('data-tech') || '').split(',');
-          var matchesSearch = !q || hay.indexOf(q) !== -1;
-          var matchesTech = activeTech === 'all' || techs.indexOf(activeTech) !== -1;
-          var show = matchesSearch && matchesTech;
+          var cat = card.getAttribute('data-category') || '';
+          var techStr = card.getAttribute('data-tech') || '';
+          var techs = techStr.split(',');
+
+          var prevHint = card.querySelector('.match-hint');
+          if (prevHint) prevHint.remove();
+
+          var catOk = activeCat === 'all' || cat === activeCat;
+          var techOk = activeTech === 'all' || techs.indexOf(activeTech) !== -1;
+          var score = 0;
+          var hint = '';
+          if (!q) {
+            score = 1;
+          } else if (title === q) {
+            score = 100;
+          } else if (title.indexOf(q) !== -1) {
+            score = 80;
+          } else if (techStr.indexOf(q) !== -1) {
+            score = 50;
+            hint = 'Matches technology';
+          } else if (tagline.indexOf(q) !== -1) {
+            score = 30;
+          } else if (hay.indexOf(q) !== -1) {
+            score = 10;
+            hint = 'Related mention in description';
+          }
+
+          var show = score > 0 && catOk && techOk;
           card.style.display = show ? '' : 'none';
-          if (show) visible++;
+          if (show) {
+            if (hint && descEl) {
+              var note = document.createElement('span');
+              note.className = 'match-hint mono';
+              note.textContent = hint;
+              descEl.insertAdjacentElement('afterend', note);
+            }
+            scored.push({ card: card, score: score });
+          }
         });
+        if (q && grid) {
+          scored.sort(function (a, b) { return b.score - a.score; });
+          scored.forEach(function (item) { grid.appendChild(item.card); });
+        }
+        var visible = scored.length;
+        techBtns.forEach(function (b) {
+          var on = (b.getAttribute('data-tech-filter') || '') === activeTech;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-pressed', String(on));
+        });
+        catBtns.forEach(function (b) {
+          var on = (b.getAttribute('data-cat-filter') || '') === activeCat;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-pressed', String(on));
+        });
+        if (grid) grid.classList.toggle('pub-list-view', isList);
+        if (viewBtn) {
+          viewBtn.textContent = isList ? 'Grid' : 'List';
+          viewBtn.setAttribute('aria-pressed', String(isList));
+        }
+        var hasActive = !!q || activeCat !== 'all' || activeTech !== 'all';
+        if (resetBtn) resetBtn.hidden = !hasActive;
+        if (countOut) countOut.textContent = visible ? visible + ' project' + (visible === 1 ? '' : 's') : 'No matches';
         if (empty) empty.style.display = visible === 0 ? 'block' : 'none';
+
+        var next = new URL(location.href);
+        if (q) next.searchParams.set('q', q); else next.searchParams.delete('q');
+        if (activeCat !== 'all') next.searchParams.set('cat', activeCat); else next.searchParams.delete('cat');
+        if (activeTech !== 'all') next.searchParams.set('tech', activeTech); else next.searchParams.delete('tech');
+        next.searchParams.set('view', isList ? 'list' : 'grid');
+        history.replaceState(null, '', next.pathname + next.search);
       }
 
       if (search) search.addEventListener('input', applyFilters);
-      buttons.forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          activeTech = btn.getAttribute('data-tech-filter') || 'all';
-          buttons.forEach(function (b) {
-            var isAct = b === btn;
-            b.classList.toggle('active', isAct);
-            b.setAttribute('aria-pressed', String(isAct));
-          });
+      techBtns.forEach(function (b) {
+        b.addEventListener('click', function () {
+          activeTech = b.getAttribute('data-tech-filter') || 'all';
           applyFilters();
         });
       });
+      catBtns.forEach(function (b) {
+        b.addEventListener('click', function () {
+          activeCat = b.getAttribute('data-cat-filter') || 'all';
+          applyFilters();
+        });
+      });
+      if (viewBtn) {
+        viewBtn.addEventListener('click', function () {
+          isList = !isList;
+          try { localStorage.setItem('dd-projects-view', isList ? 'list' : 'grid'); } catch (e) {}
+          applyFilters();
+        });
+      }
+      if (resetBtn) {
+        resetBtn.addEventListener('click', function () {
+          activeTech = 'all';
+          activeCat = 'all';
+          if (search) search.value = '';
+          applyFilters();
+        });
+      }
+      applyFilters();
     })();
   </script>
 </BaseLayout>
+
+<style>
+  .proj-toolbar {
+    display: grid;
+    gap: 14px;
+    padding-bottom: 18px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .proj-toolbar-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .proj-filter-drawer {
+    position: relative;
+  }
+  .proj-filter-drawer summary {
+    list-style: none;
+    cursor: pointer;
+  }
+  .proj-filter-drawer summary::-webkit-details-marker {
+    display: none;
+  }
+  .proj-filter-panel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    z-index: 30;
+    width: min(560px, 90vw);
+    max-height: 300px;
+    overflow-y: auto;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--bg);
+  }
+  .proj-cat-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 640px) {
+    .proj-filter-panel {
+      left: 0;
+      right: auto;
+    }
+  }
+</style>

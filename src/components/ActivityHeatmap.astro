@@ -2,30 +2,112 @@
 import type { ActivityDay } from '../lib/content/types';
 
 interface Props {
-  days: ActivityDay[];
+  days?: ActivityDay[];
+  commitDays?: ActivityDay[];
+  publishingDays?: ActivityDay[];
   title?: string;
+  idPrefix?: string;
 }
 
-const { days, title = 'Development Activity (Last 52 Weeks)' } = Astro.props;
-const totalEvents = days.reduce((sum, d) => sum + d.count, 0);
+const {
+  days = [],
+  commitDays,
+  publishingDays,
+  title = 'Activity (Last 52 Weeks)',
+  idPrefix = 'hm',
+} = Astro.props;
+
+const commits = commitDays ?? days;
+const publishing = publishingDays ?? days;
+const hasTabs = Boolean(commitDays && publishingDays);
+
+const commitTotal = commits.reduce((sum, d) => sum + d.count, 0);
+const commitActive = commits.filter((d) => d.count > 0).length;
+const pubTotal = publishing.reduce((sum, d) => sum + d.count, 0);
+const pubActive = publishing.filter((d) => d.count > 0).length;
 ---
-<section class="heatmap-wrap reveal" aria-label={title}>
+<section class="heatmap-wrap" data-heatmap-tabs={hasTabs ? 'true' : undefined} aria-label={title}>
   <div class="heatmap-header">
-    <span class="mono" style="font-weight: 600;">{title}</span>
-    <span class="mono muted">{totalEvents} recorded engineering events</span>
+    <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+      <span class="mono" style="font-weight: 600;">{title}</span>
+      {hasTabs && (
+        <div class="hm-tabs" role="tablist" aria-label="Activity history view">
+          <button
+            type="button"
+            role="tab"
+            id={`${idPrefix}-tab-commits`}
+            aria-controls={`${idPrefix}-panel-commits`}
+            aria-selected="true"
+            data-hm-tab="commits"
+          >
+            Code activity
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id={`${idPrefix}-tab-publishing`}
+            aria-controls={`${idPrefix}-panel-publishing`}
+            aria-selected="false"
+            data-hm-tab="publishing"
+          >
+            Published updates
+          </button>
+        </div>
+      )}
+    </div>
+    <span class="mono muted" data-hm-summary="commits">
+      {commitTotal.toLocaleString()} git commits · {commitActive} active days
+    </span>
+    {hasTabs && (
+      <span class="mono muted" data-hm-summary="publishing" hidden>
+        {pubTotal.toLocaleString()} published posts &amp; releases · {pubActive} active days
+      </span>
+    )}
   </div>
-  <div class="heatmap-scroll">
-    <div class="heatmap-grid" role="img" aria-label={`Activity heatmap showing ${totalEvents} events over ${days.length} days`}>
-      {days.map((day) => (
-        <span
-          class="heat-cell"
-          data-level={day.level}
-          title={`${day.date}: ${day.count} event${day.count === 1 ? '' : 's'}`}
-          aria-label={`${day.date}: ${day.count} events`}
-        />
-      ))}
+
+  <div
+    id={`${idPrefix}-panel-commits`}
+    role={hasTabs ? 'tabpanel' : undefined}
+    aria-labelledby={hasTabs ? `${idPrefix}-tab-commits` : undefined}
+    data-hm-panel="commits"
+  >
+    <div class="heatmap-scroll">
+      <div class="heatmap-grid" role="img" aria-label={`Commit history showing ${commitTotal} git commits over ${commits.length} days`}>
+        {commits.map((day) => (
+          <span
+            class="heat-cell"
+            data-level={day.level}
+            title={`${day.date}: ${day.count} commit${day.count === 1 ? '' : 's'}`}
+            aria-label={`${day.date}: ${day.count} commits`}
+          />
+        ))}
+      </div>
     </div>
   </div>
+
+  {hasTabs && (
+    <div
+      id={`${idPrefix}-panel-publishing`}
+      role="tabpanel"
+      aria-labelledby={`${idPrefix}-tab-publishing`}
+      data-hm-panel="publishing"
+      hidden
+    >
+      <div class="heatmap-scroll">
+        <div class="heatmap-grid" role="img" aria-label={`Publishing history showing ${pubTotal} published posts and releases over ${publishing.length} days`}>
+          {publishing.map((day) => (
+            <span
+              class="heat-cell"
+              data-level={day.level}
+              title={`${day.date}: ${day.count} published item${day.count === 1 ? '' : 's'}`}
+              aria-label={`${day.date}: ${day.count} published items`}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  )}
+
   <div class="heatmap-legend mono muted" aria-hidden="true">
     <span>Less</span>
     <span class="heat-cell" data-level="0"></span>
@@ -36,3 +118,69 @@ const totalEvents = days.reduce((sum, d) => sum + d.count, 0);
     <span>More</span>
   </div>
 </section>
+
+{hasTabs && (
+  <script is:inline>
+    (function () {
+      document.querySelectorAll('[data-heatmap-tabs="true"]').forEach(function (root) {
+        if (root.getAttribute('data-hm-bound') === '1') return;
+        root.setAttribute('data-hm-bound', '1');
+        var tabs = Array.prototype.slice.call(root.querySelectorAll('[data-hm-tab]'));
+        var panels = Array.prototype.slice.call(root.querySelectorAll('[data-hm-panel]'));
+        var summaries = Array.prototype.slice.call(root.querySelectorAll('[data-hm-summary]'));
+        function show(name) {
+          tabs.forEach(function (t) {
+            t.setAttribute('aria-selected', String(t.getAttribute('data-hm-tab') === name));
+          });
+          panels.forEach(function (p) {
+            p.hidden = p.getAttribute('data-hm-panel') !== name;
+          });
+          summaries.forEach(function (s) {
+            s.hidden = s.getAttribute('data-hm-summary') !== name;
+          });
+        }
+        tabs.forEach(function (t, i) {
+          t.addEventListener('click', function () {
+            show(t.getAttribute('data-hm-tab'));
+          });
+          t.addEventListener('keydown', function (e) {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+              e.preventDefault();
+              var next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+              next.focus();
+              show(next.getAttribute('data-hm-tab'));
+            }
+          });
+        });
+      });
+    })();
+  </script>
+)}
+
+<style>
+  .hm-tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--canvas, var(--bg-subtle));
+  }
+  .hm-tabs button {
+    background: none;
+    border: 0;
+    border-radius: 7px;
+    padding: 5px 11px;
+    font: 550 0.78rem/1.2 var(--font-mono);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .hm-tabs button:hover {
+    color: var(--text);
+  }
+  .hm-tabs button[aria-selected='true'] {
+    background: var(--accent);
+    color: var(--bg);
+  }
+</style>

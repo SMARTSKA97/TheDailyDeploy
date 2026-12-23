@@ -1,0 +1,83 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ActivityHeatmap from '../components/ActivityHeatmap.astro';
+import FactStrip from '../components/FactStrip.astro';
+import gitCommitsData from '../../data/activity/git-commits.json';
+import { contentProvider } from '../lib/content';
+
+const commitHeatmap = contentProvider.getCommitHeatmap(364);
+const publishingHeatmap = contentProvider.getPublishingHeatmap(364);
+const stats = contentProvider.getStats();
+
+const repoTotals = Object.entries((gitCommitsData as { repoTotals?: Record<string, number> }).repoTotals || {})
+  .sort((a, b) => b[1] - a[1]);
+const totalCommits = (gitCommitsData as { totalCommits?: number }).totalCommits || 0;
+const maxRepo = Math.max(...repoTotals.map(([, n]) => n), 1);
+
+const facts = [
+  { value: totalCommits, label: 'Git commits (365d)', href: '#code-breakdown' },
+  { value: repoTotals.length, label: 'Active repositories', href: '#code-breakdown' },
+  { value: stats.totalJournalEntries, label: 'Journal entries', href: '/journal/' },
+  { value: stats.totalArticles, label: 'Articles', href: '/articles/' },
+];
+---
+<BaseLayout title="Activity" description="Unified code activity and published updates across Daily Deploy and personal projects.">
+  <section class="page-header" style="border-bottom: none; padding-bottom: 12px;">
+    <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span>Behind the work</span></p>
+    <h1>Activity<span class="pub-accent-dot">.</span></h1>
+    <p class="lead" style="margin-bottom: 0;">
+      Code activity across my repositories alongside published journal entries, articles, and releases.
+    </p>
+  </section>
+
+  <FactStrip items={facts} />
+
+  <section class="section" aria-label="Activity heatmaps">
+    <ActivityHeatmap
+      commitDays={commitHeatmap}
+      publishingDays={publishingHeatmap}
+      title="Last 52 weeks"
+      idPrefix="activity-hm"
+    />
+  </section>
+
+  {repoTotals.length > 0 && (
+    <section class="section" id="code-breakdown" aria-labelledby="repo-breakdown-heading">
+      <div class="section-header">
+        <h2 id="repo-breakdown-heading">Commits by repository<span class="pub-accent-dot">.</span></h2>
+        <span class="mono muted" style="font-size: 0.82rem;">Last 365 days · non-merge</span>
+      </div>
+      <div class="repo-bars">
+        {repoTotals.map(([name, count]) => (
+          <div class="repo-bar-row" style={`--share: ${Math.round((count / maxRepo) * 100)}%`}>
+            <span class="mono">{name}</span>
+            <strong>{count.toLocaleString()}</strong>
+          </div>
+        ))}
+      </div>
+    </section>
+  )}
+</BaseLayout>
+
+<style>
+  .repo-bars {
+    display: grid;
+    gap: 8px;
+    max-width: 720px;
+  }
+  .repo-bar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 14%, transparent) var(--share), transparent 0);
+  }
+  .repo-bar-row strong {
+    font: 600 0.92rem/1 var(--font-mono);
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+</style>

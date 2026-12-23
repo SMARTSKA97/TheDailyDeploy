@@ -4,13 +4,19 @@ import ArticleBody from '../../components/ArticleBody.astro';
 import { contentProvider } from '../../lib/content';
 
 export function getStaticPaths() {
-  return contentProvider.getJournalEntries().map((entry) => ({
+  const all = contentProvider.getJournalEntries();
+  return all.map((entry, idx) => ({
     params: { slug: entry.slug },
-    props: { entry },
+    props: {
+      entry,
+      prevEntry: idx < all.length - 1 ? all[idx + 1] : null,
+      nextEntry: idx > 0 ? all[idx - 1] : null,
+    },
   }));
 }
 
-const { entry } = Astro.props;
+const { entry, prevEntry, nextEntry } = Astro.props;
+const relatedProject = entry.projectSlug ? contentProvider.getProjectBySlug(entry.projectSlug) : undefined;
 ---
 <BaseLayout title={entry.title} description={entry.summary} ogType="article">
   <nav aria-label="Breadcrumb" class="breadcrumb">
@@ -19,15 +25,45 @@ const { entry } = Astro.props;
     <span>{entry.title}</span>
   </nav>
 
-  <ArticleBody
-    title={entry.title}
-    dateIso={entry.developedAt}
-    readingTimeMinutes={entry.readingTimeMinutes}
-    revision={entry.revision}
-    showRevision={entry.source === 'notion-published'}
-    tags={entry.tags}
-    media={entry.media}
-    html={entry.html}
-    entryId={entry.id}
-  />
+  <div class="reading-layout">
+    <div>
+      {relatedProject && (
+        <a class="related-proj-chip" href={`/projects/${relatedProject.slug}/`}>
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span>Project: <strong>{relatedProject.name}</strong></span>
+          <span aria-hidden="true">→</span>
+        </a>
+      )}
+
+      <ArticleBody
+        title={entry.title}
+        dateIso={entry.developedAt}
+        readingTimeMinutes={entry.readingTimeMinutes}
+        revision={entry.revision}
+        showRevision={entry.source === 'notion-published'}
+        tags={entry.tags}
+        media={entry.media}
+        html={entry.html}
+        entryId={entry.id}
+      />
+
+      {(prevEntry || nextEntry) && (
+        <nav class="reading-ends" aria-label="Adjacent journal entries">
+          {prevEntry ? (
+            <a href={`/journal/${prevEntry.slug}/`}>
+              <small>← Older</small>
+              <span>{prevEntry.title}</span>
+            </a>
+          ) : <span />}
+          {nextEntry ? (
+            <a href={`/journal/${nextEntry.slug}/`} style="text-align: right;">
+              <small>Newer →</small>
+              <span>{nextEntry.title}</span>
+            </a>
+          ) : <span />}
+        </nav>
+      )}
+    </div>
+    <aside id="dd-toc-mount"></aside>
+  </div>
 </BaseLayout>

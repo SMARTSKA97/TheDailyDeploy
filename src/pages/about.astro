@@ -1,93 +1,533 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { contentProvider } from '../lib/content';
+import FactStrip from '../components/FactStrip.astro';
 
-const profile = contentProvider.getProfile();
-const education = [
+const profile = {
+  name: 'Subhrajit Karmakar',
+  role: 'Full-stack developer',
+  location: 'Kolkata, India',
+  intro: 'I build financial systems at NIC, ship independent products, and run a self-hosted homelab.',
+  email: 'ska97.work@gmail.com',
+  github: 'https://github.com/SMARTSKA97',
+  linkedin: 'https://www.linkedin.com/in/ska97',
+  blog: 'https://ultra-yatra.ska97homelab.uk/',
+};
+
+const experience = [
   {
-    degree: 'Master of Computer Applications (MCA)',
-    institution: 'Indira Gandhi National Open University (IGNOU)',
-    period: 'Expected Jan 2027',
+    company: 'National Informatics Centre',
+    role: 'Software Engineer Level 2 · Contract · WBiFMS',
+    dates: 'Apr 2026 – Present',
+    description: 'Engaged through MyITMate Pvt. Ltd. at NIC, Ministry of Electronics and Information Technology (MeitY), Kolkata.',
+    tools: ['Angular', '.NET Core', 'PostgreSQL', 'SignalR', 'RabbitMQ', 'Flyway', 'MinIO', 'R2'],
+    metrics: [
+      ['~18%', 'Faster response times'],
+      ['~27%', 'More concurrent users'],
+    ],
+    highlights: [
+      { title: 'E-Invoice and the document vault', text: 'Built invoice and Master Roll invoice flows, electronic signing, server-side PDFs, Flyway migrations, and document vault uploads/downloads.' },
+      { title: 'Leading a four-person team', text: 'Led the rebuild of User Management and Module Management from scratch, restructuring database and data-retrieval paths.' },
+      { title: 'Real-time status updates', text: 'Replaced roughly ten repeated API calls per screen with SignalR push notifications.' },
+      { title: 'Asynchronous messaging', text: 'Used RabbitMQ to exchange messages asynchronously between e-Voucher and external applications.' },
+    ],
   },
   {
-    degree: 'Bachelor of Science in Computer Science',
-    institution: 'West Bengal State University',
-    period: '2019',
+    company: 'National Informatics Centre',
+    role: 'Software Engineer Level 1 · Contract · WBiFMS',
+    dates: 'Oct 2024 – Mar 2026',
+    description: 'Developed and maintained e-Billing, e-Voucher, and JIT-Billing for the West Bengal Integrated Financial Management System (WBiFMS).',
+    tools: ['Angular', 'C#', 'ASP.NET Core', 'PostgreSQL'],
+    metrics: [
+      ['78%', 'Faster PDF rendering'],
+    ],
+    highlights: [
+      { title: 'IFMS 3.0 Billing and WBJITBilling', text: 'Built workflow checks, beneficiary management, reports, dashboards, PDF QR validation, and a guided billing stepper.' },
+      { title: 'From query to PDF', text: 'Refactored billing queries and tuned jsPDF and PDFsharp, improving rendering performance by 78%.' },
+      { title: 'Application architecture', text: 'Reorganized the .NET Core backend into three layers and broke the Angular frontend into smaller, isolated components.' },
+      { title: 'Integrations', text: 'Integrated CDAC e-Sign digital signatures, OTP authentication, and ngx-translate multilingual screens.' },
+    ],
   },
 ];
----
-<BaseLayout title="About" description={`About ${profile.name} — ${profile.role}`}>
-  <section class="page-header reveal">
-    <p class="mono badge badge-accent" style="margin: 0 0 0.75rem;">{profile.role} &middot; {profile.location}</p>
-    <h1>About {profile.name}</h1>
-    <p class="lead">{profile.headline}</p>
-    <p class="muted" style="max-width: 70ch; margin-bottom: 0;">{profile.bio}</p>
 
-    <div class="hero-actions">
-      <a class="btn btn-primary" href={profile.resumePath} download="Subhrajit-Karmakar-Resume.txt">
-        Download Resume
-      </a>
-      <a class="btn" href={`mailto:${profile.email}`}>Email</a>
-      <a class="btn" href={profile.githubUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
-      <a class="btn" href={profile.linkedinUrl} target="_blank" rel="noopener noreferrer">LinkedIn</a>
+const education = [
+  {
+    year: 'Jan 2027 · Expected',
+    title: 'Master of Computer Applications (MCA)',
+    school: 'Indira Gandhi National Open University (IGNOU)',
+    note: 'Pursuing alongside full-time software engineering work on government financial systems.',
+  },
+  {
+    year: '2019',
+    title: 'Bachelor of Science in Computer Science',
+    school: 'Acharya Prafulla Chandra College · West Bengal State University',
+    grade: '77.5%',
+    note: 'Built an automated soft drink dispenser using an Arduino Nano for the college project.',
+  },
+  {
+    year: '2016',
+    title: 'Higher Secondary',
+    school: 'Indira Gandhi Memorial High School',
+    grade: '80.6%',
+  },
+  {
+    year: '2014',
+    title: 'Secondary',
+    school: 'Indira Gandhi Memorial High School',
+    grade: '9.8 CGPA',
+  },
+];
+
+const certifications = [
+  { id: 'software-engineer', title: 'Software Engineer', issuer: 'HackerRank', issued: '2026-12', credentialId: '7a6f30284ef3', skills: ['Software Engineering', 'Problem Solving'], verify: 'https://www.hackerrank.com/certificates/7a6f30284ef3', file: '/certificates/software_engineer certificate.pdf', preview: '/previews/software-engineer.jpg' },
+  { id: 'sql-advanced', title: 'SQL (Advanced)', issuer: 'HackerRank', issued: '2026-12', credentialId: '07cc9dfafcd5', skills: ['SQL', 'CTEs'], verify: 'https://www.hackerrank.com/certificates/07cc9dfafcd5', file: '/certificates/sql_advanced certificate.pdf', preview: '/previews/sql-advanced.jpg' },
+  { id: 'sql-intermediate', title: 'SQL (Intermediate)', issuer: 'HackerRank', issued: '2026-12', credentialId: 'bf89d2ecb787', skills: ['SQL', 'Subqueries'], verify: 'https://www.hackerrank.com/certificates/bf89d2ecb787', file: '/certificates/sql_intermediate certificate.pdf', preview: '/previews/sql-intermediate.jpg' },
+  { id: 'sql-basic', title: 'SQL (Basic)', issuer: 'HackerRank', issued: '2026-12', credentialId: '4b214a373a1e', skills: ['SQL', 'Queries'], verify: 'https://www.hackerrank.com/certificates/4b214a373a1e', file: '/certificates/sql_basic certificate.pdf', preview: '/previews/sql-basic.jpg' },
+  { id: 'angular-intermediate', title: 'Angular (Intermediate)', issuer: 'HackerRank', issued: '2026-12', credentialId: 'b216bdf9133d', skills: ['Angular', 'TypeScript'], verify: 'https://www.hackerrank.com/certificates/b216bdf9133d', file: '/certificates/angular_intermediate certificate.pdf', preview: '/previews/angular-intermediate.jpg' },
+  { id: 'angular-basic', title: 'Angular (Basic)', issuer: 'HackerRank', issued: '2026-12', credentialId: '5b3e33fbf725', skills: ['Angular', 'TypeScript'], verify: 'https://www.hackerrank.com/certificates/5b3e33fbf725', file: '/certificates/angular_basic certificate.pdf', preview: '/previews/angular-basic.jpg' },
+  { id: 'javascript-intermediate', title: 'JavaScript (Intermediate)', issuer: 'HackerRank', issued: '2026-12', credentialId: '6536368d4b84', skills: ['JavaScript', 'ECMAScript'], verify: 'https://www.hackerrank.com/certificates/6536368d4b84', file: '/certificates/javascript_intermediate certificate.pdf', preview: '/previews/javascript-intermediate.jpg' },
+  { id: 'javascript-basic', title: 'JavaScript (Basic)', issuer: 'HackerRank', issued: '2026-12', credentialId: '4417701c6e60', skills: ['JavaScript', 'ECMAScript'], verify: 'https://www.hackerrank.com/certificates/4417701c6e60', file: '/certificates/javascript_basic certificate.pdf', preview: '/previews/javascript-basic.jpg' },
+  { id: 'problem-solving-intermediate', title: 'Problem Solving (Intermediate)', issuer: 'HackerRank', issued: '2026-12', credentialId: 'ce9cfefeb162', skills: ['Data Structures', 'Algorithms'], verify: 'https://www.hackerrank.com/certificates/ce9cfefeb162', file: '/certificates/problem_solving_intermediate certificate.pdf', preview: '/previews/problem-solving-intermediate.jpg' },
+  { id: 'problem-solving-basic', title: 'Problem Solving (Basic)', issuer: 'HackerRank', issued: '2026-12', credentialId: '6c0400b60e55', skills: ['Problem Solving', 'DSA'], verify: 'https://www.hackerrank.com/certificates/6c0400b60e55', file: '/certificates/problem_solving_basic certificate.pdf', preview: '/previews/problem-solving-basic.jpg' },
+  { id: 'rest-api-intermediate', title: 'REST API (Intermediate)', issuer: 'HackerRank', issued: '2026-12', credentialId: 'fbb313964d4f', skills: ['REST APIs'], verify: 'https://www.hackerrank.com/certificates/fbb313964d4f', file: '/certificates/rest_api_intermediate certificate.pdf', preview: '/previews/rest-api-intermediate.jpg' },
+  { id: 'csharp-basic', title: 'C# (Basic)', issuer: 'HackerRank', issued: '2026-12', credentialId: 'd71a2900c9d8', skills: ['C#', 'OOP'], verify: 'https://www.hackerrank.com/certificates/d71a2900c9d8', file: '/certificates/c_sharp_basic certificate.pdf', preview: '/previews/csharp-basic.jpg' },
+  { id: 'css-basic', title: 'CSS (Basic)', issuer: 'HackerRank', issued: '2026-12', credentialId: '5aa5e6006e9a', skills: ['CSS', 'Responsive Design'], verify: 'https://www.hackerrank.com/certificates/5aa5e6006e9a', file: '/certificates/css certificate.pdf', preview: '/previews/css-basic.jpg' },
+  { id: 'atlassian-cloud', title: 'Atlassian Credentialed in Cloud Fundamentals', issuer: 'Atlassian', issued: '2026-12', expires: '2027-12', credentialId: 'c8b99a9edfba451899e60fe253a11161', skills: ['Atlassian Cloud'], verify: 'https://cp.certmetrics.com/atlassian/en/public/verify/credential/c8b99a9edfba451899e60fe253a11161', file: '/certificates/Atlassian Credentialed in Cloud Fundamentals certificate.pdf', preview: '/previews/atlassian-credentialed-in-cloud-fundamentals.jpg' },
+  { id: 'atlassian-forge', title: 'Atlassian Credentialed in Forge Fundamentals', issuer: 'Atlassian', issued: '2026-12', expires: '2027-12', credentialId: '4151b8ddb82b483d855ce83208f10ae1', skills: ['Atlassian Forge'], verify: 'https://cp.certmetrics.com/atlassian/en/public/verify/credential/4151b8ddb82b483d855ce83208f10ae1', file: '/certificates/Atlassian Credentialed in Forge Fundamentals certificate.pdf', preview: '/previews/atlassian-credentialed-in-forge-fundamentals.jpg' },
+  { id: 'atlassian-jsm', title: 'Atlassian Credentialed in JSM Fundamentals with AI', issuer: 'Atlassian', issued: '2026-12', expires: '2027-12', credentialId: 'd4d1c128815a419f8876b78acbf00a58', skills: ['JSM', 'ITSM'], verify: 'https://cp.certmetrics.com/atlassian/en/public/verify/credential/d4d1c128815a419f8876b78acbf00a58', file: '/certificates/Atlassian Credentialed in JSM Fundamentals with AI certificate.pdf', preview: '/previews/atlassian-credentialed-in-jsm-fundamentals-with-ai.jpg' },
+  { id: 'nptel-2018', title: 'Cryptography and Network Security', issuer: 'NPTEL Online Certification', issued: '2018', skills: ['Cryptography', 'Security'], file: '/certificates/nptel-2018-redacted.pdf', preview: '/previews/nptel-2018.jpg' },
+];
+
+const skills = [
+  { category: 'Frontend', items: ['Angular', 'TypeScript', 'RxJS', 'HTML', 'CSS', 'Astro'] },
+  { category: 'Backend', items: ['C#', '.NET Core', 'REST APIs', 'EF Core', 'SignalR', 'RabbitMQ'] },
+  { category: 'Data', items: ['PostgreSQL', 'Redis', 'Flyway'] },
+  { category: 'Hosting', items: ['Docker', 'Render', 'Cloudflare Pages', 'Neon', 'Upstash'] },
+  { category: 'Testing & delivery', items: ['xUnit', 'Cypress', 'GitHub Actions', 'Git', 'Postman', 'Swagger', 'Jira'] },
+  { category: 'Infrastructure', items: ['Portainer', 'Docker Compose', 'Cloudflare Tunnel', 'Tailscale', 'OpenWrt', 'MinIO', 'R2'] },
+  { category: 'Languages', items: ['C', 'C++', 'Java', 'Python', 'JavaScript'] },
+  { category: 'Practice', items: ['Team leadership', 'API docs', 'Workflow validation', 'PDF generation', 'QR validation'] },
+];
+
+const factItems = [
+  { value: '78%', label: 'Faster PDF rendering', href: '#experience' },
+  { value: '~18%', label: 'Faster API responses', href: '#experience' },
+  { value: '~27%', label: 'More concurrent users', href: '#experience' },
+  { value: certifications.length, label: 'Certifications', href: '#certifications' },
+];
+
+const issuers = ['All', 'HackerRank', 'Atlassian', 'NPTEL Online Certification'];
+---
+<BaseLayout title="About" description={`About ${profile.name} — experience, education, certifications, skills, and résumé.`}>
+  <section class="page-header" style="border-bottom: none; padding-bottom: 12px;">
+    <p class="eyebrow">
+      <span class="eyebrow-dot" aria-hidden="true"></span>
+      <span>{profile.role} · {profile.location}</span>
+    </p>
+    <h1>{profile.name}<span class="pub-accent-dot">.</span></h1>
+    <p class="lead" style="margin-bottom: 0;">{profile.intro}</p>
+
+    <div class="pub-hero-actions" style="margin-top: 1.5rem;">
+      <a class="btn" href={`mailto:${profile.email}`}>Email ↗</a>
+      <a class="btn" href={profile.github} target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      <a class="btn" href={profile.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
     </div>
   </section>
 
-  <section class="section" aria-labelledby="exp-heading">
-    <div class="section-header">
-      <h2 id="exp-heading">Professional Experience</h2>
-    </div>
-    <div class="timeline reveal-stagger">
-      {profile.experience.map((exp) => (
-        <article class="timeline-item card">
+  <FactStrip items={factItems} />
+
+  <div class="proj-tabs" role="tablist" aria-label="About sections">
+    <button type="button" role="tab" id="about-tab-experience" aria-controls="about-panel-experience" aria-selected="true" data-about-tab="experience">
+      Experience
+    </button>
+    <button type="button" role="tab" id="about-tab-skills" aria-controls="about-panel-skills" aria-selected="false" data-about-tab="skills">
+      Skills
+    </button>
+    <button type="button" role="tab" id="about-tab-education" aria-controls="about-panel-education" aria-selected="false" data-about-tab="education">
+      Education
+    </button>
+    <button type="button" role="tab" id="about-tab-certifications" aria-controls="about-panel-certifications" aria-selected="false" data-about-tab="certifications">
+      Certifications ({certifications.length})
+    </button>
+    <button type="button" role="tab" id="about-tab-resume" aria-controls="about-panel-resume" aria-selected="false" data-about-tab="resume">
+      Résumé
+    </button>
+  </div>
+
+  <!-- Experience -->
+  <section id="about-panel-experience" role="tabpanel" aria-labelledby="about-tab-experience" style="padding: 8px 0 40px;">
+    <div class="timeline">
+      {experience.map((exp) => (
+        <article class="timeline-item card" style="padding: clamp(20px, 3vw, 28px);">
           <div class="card-meta">
-            <h3 style="margin: 0;">{exp.role} &mdash; {exp.organization}</h3>
-            <span class="mono badge">{exp.period}</span>
+            <div>
+              <p class="eyebrow" style="margin-bottom: 6px;">{exp.company}</p>
+              <h2 style="font-size: clamp(20px, 2.2vw, 26px); margin: 0;">{exp.role}</h2>
+            </div>
+            <span class="mono badge badge-accent">{exp.dates}</span>
           </div>
-          <ul class="detail-list" style="margin: 0.85rem 0 0; padding-left: 1.25rem;">
-            {exp.highlights.map((h) => (
-              <li>{h}</li>
+          <p class="muted" style="margin: 12px 0 18px; max-width: 70ch;">{exp.description}</p>
+
+          <div class="about-metrics">
+            {exp.metrics.map(([val, label]) => (
+              <div>
+                <strong>{val}</strong>
+                <span>{label}</span>
+              </div>
             ))}
-          </ul>
+          </div>
+
+          <div class="grid grid-2" style="margin-top: 18px;">
+            {exp.highlights.map((h) => (
+              <div style="border-top: 1px solid var(--border); padding-top: 12px;">
+                <h3 style="font-size: 1rem; margin: 0 0 6px;">{h.title}</h3>
+                <p class="muted" style="margin: 0; font-size: 0.92rem;">{h.text}</p>
+              </div>
+            ))}
+          </div>
+
+          <div class="badge-row" style="margin-top: 18px;">
+            {exp.tools.map((tool) => (
+              <span class="badge">{tool}</span>
+            ))}
+          </div>
         </article>
       ))}
     </div>
   </section>
 
-  <section class="section" aria-labelledby="skills-heading">
-    <div class="section-header">
-      <h2 id="skills-heading">Technical Skills</h2>
-    </div>
-    <div class="grid grid-3 reveal-stagger">
-      {profile.skills.map((group) => (
-        <div class="card">
-          <h3 class="card-title" style="margin-top: 0;">{group.category}</h3>
-          <div class="card-footer" style="padding-top: 0.4rem;">
-            <div class="badge-row">
-              {group.items.map((item) => (
-                <span class="badge">{item}</span>
-              ))}
-            </div>
+  <!-- Skills -->
+  <section id="about-panel-skills" role="tabpanel" aria-labelledby="about-tab-skills" hidden style="padding: 8px 0 40px;">
+    <div class="grid grid-3">
+      {skills.map((group) => (
+        <div class="card" style="padding: 20px;">
+          <h2 style="font-size: 1.08rem; margin: 0 0 12px;">{group.category}</h2>
+          <div class="badge-row" style="margin-top: 0;">
+            {group.items.map((item) => (
+              <span class="badge">{item}</span>
+            ))}
           </div>
         </div>
       ))}
     </div>
   </section>
 
-  <section class="section" aria-labelledby="edu-heading">
-    <div class="section-header">
-      <h2 id="edu-heading">Education</h2>
-    </div>
-    <div class="grid grid-2 reveal-stagger">
+  <!-- Education -->
+  <section id="about-panel-education" role="tabpanel" aria-labelledby="about-tab-education" hidden style="padding: 8px 0 40px;">
+    <div class="timeline">
       {education.map((edu) => (
-        <article class="card">
+        <article class="timeline-item card" style="padding: 22px 24px;">
           <div class="card-meta">
-            <h3 style="margin: 0;">{edu.degree}</h3>
-            <span class="mono badge">{edu.period}</span>
+            <h2 style="font-size: 1.25rem; margin: 0;">{edu.title}</h2>
+            <span class="mono badge">{edu.year}</span>
           </div>
-          <p class="muted" style="margin: 0.5rem 0 0; font-size: 0.93rem;">{edu.institution}</p>
+          <p class="muted" style="margin: 8px 0 0; font-size: 0.96rem;">
+            {edu.school}{edu.grade ? ` · ${edu.grade}` : ''}
+          </p>
+          {edu.note && <p class="muted" style="margin: 8px 0 0; font-size: 0.92rem;">{edu.note}</p>}
         </article>
       ))}
     </div>
   </section>
+
+  <!-- Certifications -->
+  <section id="about-panel-certifications" role="tabpanel" aria-labelledby="about-tab-certifications" hidden style="padding: 8px 0 40px;">
+    <div class="filter-bar" role="region" aria-label="Filter certifications by issuer">
+      {issuers.map((issuer, i) => (
+        <button
+          type="button"
+          class={`filter-pill ${i === 0 ? 'active' : ''}`}
+          data-cert-filter={issuer}
+          aria-pressed={i === 0 ? 'true' : 'false'}
+        >
+          {issuer === 'NPTEL Online Certification' ? 'NPTEL' : issuer}
+        </button>
+      ))}
+    </div>
+    <div class="grid grid-3" id="about-certs-grid">
+      {certifications.map((cert) => (
+        <article class="card cert-card" data-cert-issuer={cert.issuer}>
+          <button
+            type="button"
+            class="cert-preview-btn"
+            data-cert-open
+            data-title={cert.title}
+            data-issuer={cert.issuer === 'NPTEL Online Certification' ? 'NPTEL' : cert.issuer}
+            data-issued={cert.issued}
+            data-expires={cert.expires || ''}
+            data-cred-id={cert.credentialId || ''}
+            data-verify={cert.verify || ''}
+            data-file={cert.file}
+            data-preview={cert.preview}
+            aria-label={`View certificate: ${cert.title}`}
+          >
+            <img src={cert.preview} alt={`${cert.title} certificate preview`} loading="lazy" decoding="async" />
+          </button>
+          <div class="cert-card-body">
+            <div class="card-meta">
+              <span class="mono muted" style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;">
+                {cert.issuer === 'NPTEL Online Certification' ? 'NPTEL' : cert.issuer}
+              </span>
+              <span class="mono muted" style="font-size: 0.75rem;">{cert.issued}</span>
+            </div>
+            <h3 style="font-size: 1rem; margin: 8px 0;">{cert.title}</h3>
+            <div class="badge-row" style="margin-top: 0;">
+              {cert.skills.map((s) => (
+                <span class="badge">{s}</span>
+              ))}
+            </div>
+            <div class="card-footer cert-actions">
+              <button
+                type="button"
+                class="cert-link-btn"
+                data-cert-open
+                data-title={cert.title}
+                data-issuer={cert.issuer === 'NPTEL Online Certification' ? 'NPTEL' : cert.issuer}
+                data-issued={cert.issued}
+                data-expires={cert.expires || ''}
+                data-cred-id={cert.credentialId || ''}
+                data-verify={cert.verify || ''}
+                data-file={cert.file}
+                data-preview={cert.preview}
+              >
+                View certificate →
+              </button>
+              {cert.verify && (
+                <a href={cert.verify} target="_blank" rel="noopener noreferrer">
+                  Verify ↗
+                </a>
+              )}
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+
+    <dialog id="dd-cert-viewer" class="pub-dialog cert-viewer-dialog" aria-labelledby="dd-cert-title">
+      <div class="pub-dialog-head">
+        <div>
+          <p id="dd-cert-meta" class="mono muted" style="font-size: 0.76rem; margin: 0 0 4px;"></p>
+          <h2 id="dd-cert-title" style="font-size: 1.3rem;"></h2>
+        </div>
+        <form method="dialog">
+          <button class="pub-dialog-close" aria-label="Close certificate viewer">Close ×</button>
+        </form>
+      </div>
+      <div class="cert-viewer-img-wrap">
+        <img id="dd-cert-img" src="" alt="" />
+      </div>
+      <div id="dd-cert-id-row" class="cert-id-row" hidden>
+        <span class="mono muted" style="font-size: 0.8rem;">ID: <code id="dd-cert-id"></code></span>
+        <button type="button" id="dd-cert-copy" class="pub-dialog-close">Copy ID</button>
+      </div>
+      <div class="pub-hero-actions" style="margin-top: 14px;">
+        <a id="dd-cert-file" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer">Open PDF ↗</a>
+        <a id="dd-cert-verify" class="btn" href="#" target="_blank" rel="noopener noreferrer" hidden>Verify credential ↗</a>
+      </div>
+    </dialog>
+  </section>
+
+  <!-- Résumé -->
+  <section id="about-panel-resume" role="tabpanel" aria-labelledby="about-tab-resume" hidden style="padding: 8px 0 40px;">
+    <div class="card" style="padding: clamp(20px, 3vw, 28px);">
+      <div class="card-meta" style="margin-bottom: 16px;">
+        <div>
+          <h2 style="margin: 0; font-size: 1.4rem;">Résumé</h2>
+          <p class="muted" style="margin: 6px 0 0; font-size: 0.92rem;">
+            Full-stack software engineering, WBiFMS government financial systems, independent projects, education, and skills.
+          </p>
+        </div>
+        <a class="btn btn-primary" href="/resume.pdf" download="Subhrajit-Karmakar-Resume.pdf">
+          Download PDF ↓
+        </a>
+      </div>
+      <iframe
+        src="/resume.pdf"
+        title="Subhrajit Karmakar Résumé PDF"
+        style="width: 100%; height: min(76vh, 880px); border: 1px solid var(--border); border-radius: 12px; background: var(--canvas);"
+      ></iframe>
+    </div>
+  </section>
+
+  <script is:inline>
+    (function () {
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-about-tab]'));
+      var panels = Array.prototype.slice.call(document.querySelectorAll('[id^="about-panel-"]'));
+      function activate(name, pushHash) {
+        tabs.forEach(function (t) {
+          t.setAttribute('aria-selected', String(t.getAttribute('data-about-tab') === name));
+        });
+        panels.forEach(function (p) {
+          p.hidden = p.id !== 'about-panel-' + name;
+        });
+        if (pushHash) history.replaceState(null, '', '#' + name);
+      }
+      tabs.forEach(function (t, idx) {
+        t.addEventListener('click', function () {
+          activate(t.getAttribute('data-about-tab'), true);
+        });
+        t.addEventListener('keydown', function (e) {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            var next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            next.focus();
+            activate(next.getAttribute('data-about-tab'), true);
+          }
+        });
+      });
+      var initial = (location.hash || '').replace('#', '');
+      if (['experience', 'skills', 'education', 'certifications', 'resume'].indexOf(initial) !== -1) {
+        activate(initial, false);
+      }
+
+      var certBtns = Array.prototype.slice.call(document.querySelectorAll('[data-cert-filter]'));
+      var certCards = Array.prototype.slice.call(document.querySelectorAll('[data-cert-issuer]'));
+      certBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var issuer = btn.getAttribute('data-cert-filter');
+          certBtns.forEach(function (b) {
+            var on = b === btn;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-pressed', String(on));
+          });
+          certCards.forEach(function (c) {
+            c.style.display = issuer === 'All' || c.getAttribute('data-cert-issuer') === issuer ? '' : 'none';
+          });
+        });
+      });
+
+      var viewer = document.getElementById('dd-cert-viewer');
+      var vTitle = document.getElementById('dd-cert-title');
+      var vMeta = document.getElementById('dd-cert-meta');
+      var vImg = document.getElementById('dd-cert-img');
+      var vIdRow = document.getElementById('dd-cert-id-row');
+      var vId = document.getElementById('dd-cert-id');
+      var vCopy = document.getElementById('dd-cert-copy');
+      var vFile = document.getElementById('dd-cert-file');
+      var vVerify = document.getElementById('dd-cert-verify');
+      document.querySelectorAll('[data-cert-open]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (!viewer || typeof viewer.showModal !== 'function') return;
+          var title = btn.getAttribute('data-title') || '';
+          var issuer = btn.getAttribute('data-issuer') || '';
+          var issued = btn.getAttribute('data-issued') || '';
+          var expires = btn.getAttribute('data-expires') || '';
+          var credId = btn.getAttribute('data-cred-id') || '';
+          var verify = btn.getAttribute('data-verify') || '';
+          var file = btn.getAttribute('data-file') || '#';
+          var preview = btn.getAttribute('data-preview') || '';
+          if (vTitle) vTitle.textContent = title;
+          if (vMeta) vMeta.textContent = issuer + ' · Issued ' + issued + (expires ? ' · Expires ' + expires : '');
+          if (vImg) { vImg.src = preview; vImg.alt = title + ' certificate preview'; }
+          if (vIdRow && vId) { vIdRow.hidden = !credId; vId.textContent = credId; }
+          if (vFile) vFile.href = file;
+          if (vVerify) { vVerify.hidden = !verify; vVerify.href = verify || '#'; }
+          viewer.showModal();
+        });
+      });
+      if (vCopy && vId) {
+        vCopy.addEventListener('click', function () {
+          if (!navigator.clipboard) return;
+          navigator.clipboard.writeText(vId.textContent || '').then(function () {
+            vCopy.textContent = 'Copied';
+            setTimeout(function () { vCopy.textContent = 'Copy ID'; }, 1500);
+          }).catch(function () {});
+        });
+      }
+    })();
+  </script>
 </BaseLayout>
+
+<style>
+  .about-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 32px;
+    padding: 14px 18px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 4%, var(--bg));
+  }
+  .about-metrics strong {
+    display: block;
+    font-size: clamp(24px, 3vw, 34px);
+    font-weight: 560;
+    letter-spacing: -0.04em;
+    color: var(--accent);
+    line-height: 1.1;
+  }
+  .about-metrics span {
+    font-size: 0.84rem;
+    color: var(--text-muted);
+  }
+  .cert-card {
+    padding: 0;
+    overflow: hidden;
+  }
+  .cert-preview-btn {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--canvas);
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .cert-preview-btn img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    transition: transform 0.25s ease;
+  }
+  .cert-card:hover .cert-preview-btn img {
+    transform: scale(1.02);
+  }
+  .cert-card-body {
+    padding: 16px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+  .cert-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 12px;
+    font-size: 0.86rem;
+  }
+  .cert-link-btn {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent);
+    font: 550 0.86rem/1 var(--font-sans);
+    cursor: pointer;
+  }
+  .cert-viewer-dialog {
+    width: min(860px, 95vw);
+    max-height: 92dvh;
+  }
+  .cert-viewer-img-wrap {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--canvas);
+  }
+  .cert-viewer-img-wrap img {
+    display: block;
+    width: 100%;
+    max-height: 58vh;
+    object-fit: contain;
+  }
+  .cert-id-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+</style>

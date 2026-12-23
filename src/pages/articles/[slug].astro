@@ -4,13 +4,18 @@ import ArticleCard from '../../components/ArticleCard.astro';
 import { contentProvider } from '../../lib/content';
 
 export function getStaticPaths() {
-  return contentProvider.getArticles().map((article) => ({
+  const all = contentProvider.getArticles();
+  return all.map((article, idx) => ({
     params: { slug: article.slug },
-    props: { article },
+    props: {
+      article,
+      prevArticle: idx < all.length - 1 ? all[idx + 1] : null,
+      nextArticle: idx > 0 ? all[idx - 1] : null,
+    },
   }));
 }
 
-const { article } = Astro.props;
+const { article, prevArticle, nextArticle } = Astro.props;
 const related = contentProvider.getRelatedArticles(article.slug, 2);
 const dateLabel = new Date(article.publishedAt).toLocaleDateString('en-US', {
   year: 'numeric',
@@ -20,31 +25,55 @@ const dateLabel = new Date(article.publishedAt).toLocaleDateString('en-US', {
 });
 ---
 <BaseLayout title={article.title} description={article.description} ogType="article">
-  <nav aria-label="Breadcrumb" class="mono muted" style="margin-bottom: 1rem;">
-    <a href="/articles/">Articles</a> / <span>{article.title}</span>
+  <nav aria-label="Breadcrumb" class="breadcrumb">
+    <a href="/articles/">Articles</a>
+    <span aria-hidden="true">/</span>
+    <span>{article.title}</span>
   </nav>
 
-  <article class="prose">
-    <header style="margin-bottom: 1.5rem;">
-      <div class="mono muted" style="margin-bottom: 0.4rem;">
-        {dateLabel} &middot; {article.readingTimeMinutes} min read
-      </div>
-      <h1>{article.title}</h1>
-      <p class="lead">{article.description}</p>
-      <div class="badge-row">
-        {article.tags.map((tag) => (
-          <span class="badge">{tag}</span>
-        ))}
-      </div>
-    </header>
+  <div class="reading-layout">
+    <div>
+      <article class="prose">
+        <header style="margin-bottom: 1.5rem;">
+          <div class="mono muted" style="margin-bottom: 0.45rem;">
+            {dateLabel} &middot; {article.readingTimeMinutes} min read
+          </div>
+          <h1>{article.title}</h1>
+          <p class="lead">{article.description}</p>
+          <div class="badge-row">
+            {article.tags.map((tag) => (
+              <span class="badge">{tag}</span>
+            ))}
+          </div>
+        </header>
 
-    <div set:html={article.html} />
-  </article>
+        <div set:html={article.html} />
+      </article>
+
+      {(prevArticle || nextArticle) && (
+        <nav class="reading-ends" aria-label="Adjacent articles">
+          {prevArticle ? (
+            <a href={`/articles/${prevArticle.slug}/`}>
+              <small>← Older</small>
+              <span>{prevArticle.title}</span>
+            </a>
+          ) : <span />}
+          {nextArticle ? (
+            <a href={`/articles/${nextArticle.slug}/`} style="text-align: right;">
+              <small>Newer →</small>
+              <span>{nextArticle.title}</span>
+            </a>
+          ) : <span />}
+        </nav>
+      )}
+    </div>
+    <aside id="dd-toc-mount"></aside>
+  </div>
 
   {related.length > 0 && (
     <section class="section" aria-labelledby="related-heading">
       <div class="section-header">
-        <h2 id="related-heading">Related Engineering Articles</h2>
+        <h2 id="related-heading">Related articles<span class="pub-accent-dot">.</span></h2>
       </div>
       <div class="grid grid-2">
         {related.map((item) => (

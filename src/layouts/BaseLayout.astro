@@ -1,5 +1,8 @@
 ---
 import '../styles/global.css';
+import '../styles/public.css';
+import VisitorDashboard from '../components/VisitorDashboard.astro';
+import Feedback from '../components/Feedback.astro';
 import { contentProvider, isPreviewModeEnabled } from '../lib/content';
 
 interface Props {
@@ -7,6 +10,7 @@ interface Props {
   description?: string;
   canonicalPath?: string;
   ogType?: 'website' | 'article';
+  hideFeedback?: boolean;
 }
 
 const {
@@ -14,34 +18,51 @@ const {
   description = 'Developer portfolio, engineering journal, and automated technical publishing by Daily Deploy.',
   canonicalPath = Astro.url.pathname,
   ogType = 'website',
+  hideFeedback = false,
 } = Astro.props;
 
 const siteUrl = (Astro.site?.toString() || 'https://thedailydeploy.com').replace(/\/+$/, '');
 const canonicalUrl = `${siteUrl}${canonicalPath.startsWith('/') ? canonicalPath : `/${canonicalPath}`}`;
 const fullTitle = title === 'Daily Deploy' ? 'Daily Deploy — Engineering Portfolio & Journal' : `${title} | Daily Deploy`;
 
-const navItems = [
-  { href: '/', label: 'Home' },
+const primaryNav = [
   { href: '/projects/', label: 'Projects' },
   { href: '/journal/', label: 'Journal' },
   { href: '/articles/', label: 'Articles' },
-  { href: '/changelog/', label: 'Changelog' },
-  { href: '/roadmap/', label: 'Roadmap' },
-  { href: '/about/', label: 'About' },
   ...(isPreviewModeEnabled() ? [{ href: '/preview/', label: 'Preview' }] : []),
 ];
 
-const currentPath = Astro.url.pathname;
-
-const searchItems = [
-  ...navItems.map((n) => ({ label: n.label, kind: 'Page', href: n.href })),
-  ...contentProvider.getProjects().map((p) => ({ label: p.name, kind: 'Project', href: `/projects/${p.slug}/` })),
-  ...contentProvider.getJournalEntries().map((j) => ({ label: j.title, kind: 'Journal', href: `/journal/${j.slug}/` })),
-  ...contentProvider.getArticles().map((a) => ({ label: a.title, kind: 'Article', href: `/articles/${a.slug}/` })),
+const moreNav = [
+  { href: '/changelog/', label: 'Changelog' },
+  { href: '/roadmap/', label: 'Roadmap' },
+  { href: '/about/', label: 'About' },
+  { href: '/blog/', label: 'Blog' },
+  { href: '/rss.xml', label: 'RSS Feed' },
 ];
+
+const allNavPages = [
+  { label: 'Home', href: '/', terms: 'daily deploy index overview' },
+  ...primaryNav.map((n) => ({ label: n.label, href: n.href, terms: n.label.toLowerCase() })),
+  ...moreNav.map((n) => ({ label: n.label, href: n.href, terms: n.label.toLowerCase() })),
+];
+
+const projects = contentProvider.getProjects();
+const journalEntries = contentProvider.getJournalEntries();
+const articles = contentProvider.getArticles();
+const latestDate = journalEntries[0]?.developedAt || articles[0]?.publishedAt || null;
+const latestFormatted = latestDate
+  ? new Date(latestDate).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    })
+  : null;
+
+const currentPath = Astro.url.pathname;
 ---
 <!doctype html>
-<html lang="en">
+<html lang="en" data-layout="public">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -65,50 +86,45 @@ const searchItems = [
     <meta name="twitter:description" content={description} />
 
     <!-- Zero-flash theme initialization -->
-    <div id="cmdk-backdrop" class="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Quick search">
-      <div class="cmdk-dialog">
-        <input
-          id="cmdk-input"
-          class="cmdk-input"
-          type="search"
-          placeholder="Jump to a project, journal entry, article, or page..."
-          autocomplete="off"
-        />
-        <div id="cmdk-list" class="cmdk-list">
-          {searchItems.map((item) => (
-            <a class="cmdk-item" href={item.href} data-cmdk-label={item.label.toLowerCase()}>
-              <span>{item.label}</span>
-              <span class="badge">{item.kind}</span>
-            </a>
-          ))}
-        </div>
-      </div>
-    </div>
-
     <script is:inline>
       (function () {
         try {
           var stored = localStorage.getItem('dd-theme');
-          var theme = stored || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+          var theme = stored === 'light' || stored === 'dark'
+            ? stored
+            : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
           document.documentElement.setAttribute('data-theme', theme);
-        } catch (e) {}
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
       })();
     </script>
   </head>
-  <body>
+  <body id="top">
     <div class="reading-progress" id="reading-progress" aria-hidden="true"></div>
     <a class="skip-link" href="#main-content">Skip to main content</a>
 
-    <header class="site-header">
+    <header class="site-header" id="site-header">
       <div class="container header-inner">
         <a class="brand" href="/">
-          <span class="brand-mark" aria-hidden="true">DD</span>
-          <span>Daily Deploy</span>
+          <span>Daily Deploy</span><span class="pub-accent-dot">.</span>
         </a>
+
+        <button
+          type="button"
+          id="status-open-btn"
+          class="pub-status-btn"
+          aria-label="Site status and recent updates"
+          title="Site status & recent updates"
+          aria-haspopup="dialog"
+          aria-controls="status-dialog"
+        >
+          <span>Site status</span>
+        </button>
 
         <nav id="primary-nav" class="nav-wrapper" aria-label="Primary">
           <ul class="nav-links">
-            {navItems.map((item) => {
+            {primaryNav.map((item) => {
               const isCurrent = item.href === '/' ? currentPath === '/' : currentPath.startsWith(item.href);
               return (
                 <li>
@@ -118,6 +134,26 @@ const searchItems = [
                 </li>
               );
             })}
+            <li>
+              <details class="pub-more" id="nav-more">
+                <summary>
+                  More
+                  <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M3 6l5 5 5-5" stroke="currentColor" fill="none" stroke-width="1.7" />
+                  </svg>
+                </summary>
+                <div class="pub-more-panel">
+                  <small class="mono muted" style="font-size:0.68rem;text-transform:uppercase;letter-spacing:0.08em;padding:4px 2px 2px;color:var(--accent);">Discover</small>
+                  <a href="/roadmap/" aria-current={currentPath.startsWith('/roadmap/') ? 'page' : undefined}>Roadmap</a>
+                  <a href="/changelog/" aria-current={currentPath.startsWith('/changelog/') ? 'page' : undefined}>Changelog</a>
+                  <a href="/activity/" aria-current={currentPath.startsWith('/activity/') ? 'page' : undefined}>Activity</a>
+                  <small class="mono muted" style="font-size:0.68rem;text-transform:uppercase;letter-spacing:0.08em;padding:10px 2px 2px;color:var(--accent);">Information</small>
+                  <a href="/about/" aria-current={currentPath.startsWith('/about/') ? 'page' : undefined}>About</a>
+                  <a href="/blog/" aria-current={currentPath.startsWith('/blog/') ? 'page' : undefined}>Blog</a>
+                  <a href="/rss.xml">RSS Feed</a>
+                </div>
+              </details>
+            </li>
           </ul>
         </nav>
 
@@ -125,20 +161,24 @@ const searchItems = [
           <button
             type="button"
             id="cmdk-open-btn"
-            class="icon-btn"
-            aria-label="Quick search"
-            title="Quick search (Ctrl+K)"
+            class="icon-btn pub-search-btn"
+            aria-label="Search site (Ctrl K)"
+            title="Search (Ctrl K)"
           >
-            <span>Search</span>
-            <kbd class="mono muted" style="font-size: 0.72rem; opacity: 0.8;">⌘K</kbd>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="10" cy="10" r="7" />
+              <path d="m15 15 6 6" />
+            </svg>
+            <kbd>Ctrl K</kbd>
           </button>
           <button
             type="button"
             id="theme-toggle"
             class="icon-btn"
-            aria-label="Toggle color theme"
+            aria-label="Switch to light theme"
+            title="Toggle theme"
           >
-            <span id="theme-label">Theme</span>
+            <span id="theme-icon" aria-hidden="true">☼</span>
           </button>
           <button
             type="button"
@@ -148,11 +188,92 @@ const searchItems = [
             aria-controls="primary-nav"
             aria-label="Toggle navigation menu"
           >
-            Menu
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
           </button>
         </div>
       </div>
     </header>
+
+    <dialog id="status-dialog" class="pub-dialog" aria-labelledby="status-title">
+      <div class="pub-dialog-head">
+        <h2 id="status-title">What’s shipping</h2>
+        <form method="dialog">
+          <button class="pub-dialog-close" autofocus aria-label="Close status dialog">Close ×</button>
+        </form>
+      </div>
+      <p class="muted" style="margin: 0 0 14px;">
+        Daily Deploy is an actively maintained static-first engineering journal backed by contract-validated publications.
+      </p>
+      {latestFormatted && (
+        <p class="mono muted" style="font-size: 0.82rem; margin: 0 0 16px;">
+          Latest public entry · <time datetime={latestDate ?? undefined}>{latestFormatted}</time>
+        </p>
+      )}
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <a class="btn" href="/changelog/">Changelog →</a>
+        <a class="btn" href="/roadmap/">Roadmap →</a>
+      </div>
+    </dialog>
+
+    <dialog id="palette" class="pub-dialog" aria-label="Search site">
+      <div class="pub-dialog-head">
+        <h2 style="font-size: 1.15rem;">Quick search</h2>
+        <form method="dialog">
+          <button class="pub-dialog-close" aria-label="Close search">Close ×</button>
+        </form>
+      </div>
+      <input
+        id="palette-input"
+        type="search"
+        aria-label="Search pages, projects, journal entries and articles"
+        placeholder="Search projects, journal entries, articles…"
+        autocomplete="off"
+      />
+      <div class="pub-palette-results" id="palette-results">
+        <div id="palette-recent"></div>
+        <small>Quick actions</small>
+        <button type="button" data-palette-action="theme">Toggle light / dark theme</button>
+        <a href="/rss.xml">Open RSS feed ↗</a>
+        <small>Pages</small>
+        {allNavPages.map((p) => (
+          <a href={p.href} data-terms={p.terms}>
+            <span>{p.label}</span>
+            <span class="mono muted" style="font-size: 0.72rem;">Page</span>
+          </a>
+        ))}
+        {projects.length > 0 && <small>Projects</small>}
+        {projects.map((p) => (
+          <a href={`/projects/${p.slug}/`} data-terms={`${p.tagline} ${p.summary} ${p.technologies.join(' ')}`}>
+            <span>{p.name}</span>
+            <span class="mono muted" style="font-size: 0.72rem;">Project</span>
+          </a>
+        ))}
+        {journalEntries.length > 0 && <small>Journal</small>}
+        {journalEntries.map((j) => (
+          <a href={`/journal/${j.slug}/`} data-terms={`${j.summary} ${j.tags.join(' ')}`}>
+            <span>{j.title}</span>
+            <span class="mono muted" style="font-size: 0.72rem;">Journal</span>
+          </a>
+        ))}
+        {articles.length > 0 && <small>Articles</small>}
+        {articles.map((a) => (
+          <a href={`/articles/${a.slug}/`} data-terms={`${a.description} ${a.tags.join(' ')}`}>
+            <span>{a.title}</span>
+            <span class="mono muted" style="font-size: 0.72rem;">Article</span>
+          </a>
+        ))}
+      </div>
+      <p id="palette-empty" class="muted" hidden style="margin: 12px 0 0;">
+        No matches. Try a different keyword.
+      </p>
+      <p class="mono muted" style="font-size: 0.72rem; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--border); display: flex; gap: 14px; flex-wrap: wrap;">
+        <span>↑↓ Navigate</span>
+        <span>Enter Open</span>
+        <span>Esc Close</span>
+      </p>
+    </dialog>
 
     <main id="main-content">
       <div class="container">
@@ -161,134 +282,593 @@ const searchItems = [
     </main>
 
     <footer class="site-footer">
-      <div class="container footer-inner">
-        <div>
-          <strong>Daily Deploy</strong> &middot; Static-first engineering portfolio &amp; journal.
+      <div class="container">
+        <div class="pub-foot">
+          <div>
+            <a class="brand" href="/">
+              <span>Daily Deploy</span><span class="pub-accent-dot">.</span>
+            </a>
+            <p>Static-first engineering portfolio, build journal, and automated technical publishing.</p>
+          </div>
+          <div>
+            <small>Publish</small>
+            <a href="/projects/">Projects</a>
+            <a href="/journal/">Journal</a>
+            <a href="/articles/">Articles</a>
+            <a href="/blog/">Blog</a>
+          </div>
+          <div>
+            <small>Track</small>
+            <a href="/changelog/">Changelog</a>
+            <a href="/roadmap/">Roadmap</a>
+            <a href="/about/">About</a>
+          </div>
+          <div>
+            <small>Feeds</small>
+            <a href="/rss.xml">RSS Feed</a>
+            <a href="/sitemap.xml">Sitemap</a>
+            <a href="/privacy/">Privacy</a>
+          </div>
         </div>
-        <div class="footer-links">
-          <a href="/rss.xml">RSS</a>
-          <a href="/sitemap.xml">Sitemap</a>
-          <a href="/projects/">Projects</a>
-          <a href="/journal/">Journal</a>
-          <a href="/about/">About</a>
+        <div class="pub-baseline">
+          <small>© {new Date().getFullYear()} Daily Deploy</small>
+          <a href="/changelog/">
+            {latestFormatted ? `Last published ${latestFormatted}` : 'Changelog'}
+          </a>
+          <VisitorDashboard />
+          {!hideFeedback && <Feedback />}
+          <button type="button" id="dd-preferences-open" class="pub-util-btn">Analytics preferences</button>
+          <a href="#top">Back to top ↑</a>
         </div>
       </div>
     </footer>
 
-    <div id="cmdk-backdrop" class="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="Quick search">
-      <div class="cmdk-dialog">
-        <input
-          id="cmdk-input"
-          class="cmdk-input"
-          type="search"
-          placeholder="Jump to a project, journal entry, article, or page..."
-          autocomplete="off"
-        />
-        <div id="cmdk-list" class="cmdk-list">
-          {searchItems.map((item) => (
-            <a class="cmdk-item" href={item.href} data-cmdk-label={item.label.toLowerCase()}>
-              <span>{item.label}</span>
-              <span class="badge">{item.kind}</span>
-            </a>
-          ))}
-        </div>
+    <dialog id="dd-privacy-dialog" class="pub-dialog" aria-labelledby="dd-privacy-title">
+      <div class="pub-dialog-head">
+        <h2 id="dd-privacy-title">Analytics preferences</h2>
+        <form method="dialog">
+          <button class="pub-dialog-close" aria-label="Close analytics preferences">Close ×</button>
+        </form>
       </div>
-    </div>
+      <p class="muted" style="margin: 0 0 14px;">
+        First-party analytics are <strong>off by default</strong>. When allowed, aggregate counts are stored in Neon Postgres
+        without visitor IDs, IP addresses, or full referrers. Global Privacy Control and Do Not Track are always respected.
+      </p>
+      <p id="dd-tracking-state" class="mono" style="font-size: 0.84rem; color: var(--accent); margin: 0 0 14px;"></p>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+        <button type="button" class="btn btn-primary" data-dd-consent="yes">Allow</button>
+        <button type="button" class="btn" data-dd-consent="no">Decline</button>
+        <a href="/privacy/" style="margin-left: auto; font-size: 0.9rem;">Privacy notice →</a>
+      </div>
+    </dialog>
+
+    <a href="#top" id="back-to-top" class="pub-back-top" aria-label="Back to top" hidden>↑</a>
 
     <script is:inline>
       (function () {
-        var toggle = document.getElementById('theme-toggle');
-        var themeLabel = document.getElementById('theme-label');
-        function syncThemeLabel() {
-          if (!themeLabel) return;
-          var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-          themeLabel.textContent = isDark ? 'Light' : 'Dark';
+        var root = document.documentElement;
+        var themeBtn = document.getElementById('theme-toggle');
+        var themeIcon = document.getElementById('theme-icon');
+        function syncTheme() {
+          var isLight = root.getAttribute('data-theme') === 'light';
+          if (themeIcon) themeIcon.textContent = isLight ? '☾' : '☼';
+          if (themeBtn) themeBtn.setAttribute('aria-label', isLight ? 'Switch to dark theme' : 'Switch to light theme');
         }
-        syncThemeLabel();
-        if (toggle) {
-          toggle.addEventListener('click', function () {
-            var current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-            var next = current === 'dark' ? 'light' : 'dark';
-            document.documentElement.setAttribute('data-theme', next);
-            syncThemeLabel();
-            try {
-              localStorage.setItem('dd-theme', next);
-            } catch (e) {}
+        syncTheme();
+        if (themeBtn) {
+          themeBtn.addEventListener('click', function () {
+            var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+            root.setAttribute('data-theme', next);
+            syncTheme();
+            try { localStorage.setItem('dd-theme', next); } catch (e) {}
           });
         }
+
+        var statusBtn = document.getElementById('status-open-btn');
+        var statusDialog = document.getElementById('status-dialog');
+        if (statusBtn && statusDialog && typeof statusDialog.showModal === 'function') {
+          statusBtn.addEventListener('click', function () {
+            statusDialog.showModal();
+          });
+        }
+
         var menuBtn = document.getElementById('mobile-menu-toggle');
         var nav = document.getElementById('primary-nav');
+        var more = document.getElementById('nav-more');
+        function setMenu(open) {
+          if (!menuBtn || !nav) return;
+          menuBtn.setAttribute('aria-expanded', String(open));
+          nav.classList.toggle('open', open);
+          if (more) more.open = open;
+        }
         if (menuBtn && nav) {
-          function closeMenu() {
-            menuBtn.setAttribute('aria-expanded', 'false');
-            nav.classList.remove('open');
-          }
           menuBtn.addEventListener('click', function () {
-            var expanded = menuBtn.getAttribute('aria-expanded') === 'true';
-            menuBtn.setAttribute('aria-expanded', String(!expanded));
-            nav.classList.toggle('open', !expanded);
+            setMenu(!nav.classList.contains('open'));
           });
           nav.querySelectorAll('a').forEach(function (link) {
-            link.addEventListener('click', closeMenu);
+            link.addEventListener('click', function () { setMenu(false); });
+          });
+          document.addEventListener('click', function (e) {
+            if (more && !nav.classList.contains('open') && !more.contains(e.target)) more.open = false;
           });
           document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape') closeMenu();
+            if (e.key === 'Escape') {
+              if (nav.classList.contains('open')) { setMenu(false); menuBtn.focus(); }
+              if (more) more.open = false;
+            }
           });
+          window.matchMedia('(max-width: 960px)').addEventListener('change', function () { setMenu(false); });
         }
+
+        var header = document.getElementById('site-header');
         var progress = document.getElementById('reading-progress');
-        if (progress) {
-          var ticking = false;
-          window.addEventListener('scroll', function () {
-            if (ticking) return;
-            ticking = true;
-            window.requestAnimationFrame(function () {
-              var doc = document.documentElement;
-              var max = doc.scrollHeight - doc.clientHeight;
-              var pct = max > 0 ? Math.min(100, Math.max(0, (window.scrollY / max) * 100)) : 0;
-              progress.style.width = pct.toFixed(1) + '%';
-              ticking = false;
-            });
-          }, { passive: true });
+        var backTop = document.getElementById('back-to-top');
+        var prevY = 0;
+        var ticking = false;
+        function onScroll() {
+          if (ticking) return;
+          ticking = true;
+          window.requestAnimationFrame(function () {
+            var y = window.scrollY;
+            var max = root.scrollHeight - window.innerHeight;
+            if (progress) {
+              var ratio = max > 0 ? Math.min(1, Math.max(0, y / max)) : 0;
+              progress.style.transform = 'scaleX(' + ratio.toFixed(4) + ')';
+            }
+            if (backTop) backTop.hidden = y < 450;
+            if (header && Math.abs(prevY - y) > 8) {
+              var menuOpen = nav && nav.classList.contains('open');
+              var moreOpen = more && more.open;
+              header.classList.toggle('away', y > prevY && y > 140 && !menuOpen && !moreOpen);
+              prevY = y;
+            }
+            ticking = false;
+          });
         }
-        var cmdkBackdrop = document.getElementById('cmdk-backdrop');
-        var cmdkOpenBtn = document.getElementById('cmdk-open-btn');
-        var cmdkInput = document.getElementById('cmdk-input');
-        var cmdkItems = document.querySelectorAll('[data-cmdk-label]');
-        function openCmdk() {
-          if (!cmdkBackdrop) return;
-          cmdkBackdrop.classList.add('open');
-          if (cmdkInput) {
-            cmdkInput.value = '';
-            cmdkItems.forEach(function (el) { el.style.display = ''; });
-            setTimeout(function () { cmdkInput.focus(); }, 20);
+        window.addEventListener('scroll', onScroll, { passive: true });
+        window.addEventListener('resize', onScroll);
+        onScroll();
+
+        var palette = document.getElementById('palette');
+        var openSearchBtn = document.getElementById('cmdk-open-btn');
+        var input = document.getElementById('palette-input');
+        var results = document.getElementById('palette-results');
+        var recentBox = document.getElementById('palette-recent');
+        var emptyMsg = document.getElementById('palette-empty');
+
+        function populateRecent() {
+          if (!recentBox || !results) return;
+          recentBox.innerHTML = '';
+          try {
+            var visited = JSON.parse(sessionStorage.getItem('dd-visited') || '[]');
+            var links = Array.prototype.slice.call(results.querySelectorAll(':scope > a'));
+            var norm = function (p) { return (p || '/').replace(/\/$/, '') || '/'; };
+            var cur = norm(location.pathname);
+            visited.filter(function (p) { return norm(p) !== cur; }).forEach(function (path) {
+              var match = links.find(function (a) { return norm(a.pathname) === norm(path); });
+              if (match) {
+                if (!recentBox.childElementCount) {
+                  var label = document.createElement('small');
+                  label.textContent = 'Recently viewed';
+                  recentBox.appendChild(label);
+                }
+                recentBox.appendChild(match.cloneNode(true));
+              }
+            });
+            var next = [location.pathname].concat(visited.filter(function (p) { return p !== location.pathname; })).slice(0, 4);
+            sessionStorage.setItem('dd-visited', JSON.stringify(next));
+          } catch (e) {}
+        }
+        populateRecent();
+
+        function openPalette() {
+          if (!palette || typeof palette.showModal !== 'function') return;
+          setMenu(false);
+          if (input) input.value = '';
+          filterPalette();
+          palette.showModal();
+          if (input) { input.focus(); input.select(); }
+        }
+        function visibleOptions() {
+          if (!results) return [];
+          return Array.prototype.slice.call(results.querySelectorAll('a, button')).filter(function (el) {
+            return !el.hidden && el.offsetHeight > 0;
+          });
+        }
+        function filterPalette() {
+          if (!results || !input) return;
+          var q = input.value.trim().toLowerCase();
+          if (recentBox) recentBox.hidden = !!q;
+          var items = Array.prototype.slice.call(results.querySelectorAll(':scope > a, :scope > button'));
+          items.forEach(function (el) {
+            var haystack = (el.textContent + ' ' + (el.getAttribute('data-terms') || '')).toLowerCase();
+            el.hidden = !!q && haystack.indexOf(q) === -1;
+          });
+          results.querySelectorAll(':scope > small').forEach(function (heading) {
+            var next = heading.nextElementSibling;
+            while (next && next.tagName !== 'SMALL' && next.hidden) next = next.nextElementSibling;
+            heading.hidden = !next || next.tagName === 'SMALL';
+          });
+          if (emptyMsg) emptyMsg.hidden = visibleOptions().length > 0;
+        }
+        if (openSearchBtn) openSearchBtn.addEventListener('click', openPalette);
+        if (input) input.addEventListener('input', filterPalette);
+        if (palette) {
+          palette.addEventListener('keydown', function (e) {
+            var opts = visibleOptions();
+            if (e.key === 'Enter' && e.target === input && opts.length) {
+              e.preventDefault();
+              opts[0].click();
+            } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && opts.length) {
+              e.preventDefault();
+              var idx = opts.indexOf(document.activeElement);
+              var target = e.key === 'ArrowDown'
+                ? (idx + 1) % opts.length
+                : (idx <= 0 ? opts.length - 1 : idx - 1);
+              opts[target].focus();
+            }
+          });
+          palette.addEventListener('click', function (e) {
+            if (e.target.closest('a')) palette.close();
+          });
+          var themeAction = palette.querySelector('[data-palette-action="theme"]');
+          if (themeAction) {
+            themeAction.addEventListener('click', function () {
+              if (themeBtn) themeBtn.click();
+              palette.close();
+            });
           }
-        }
-        function closeCmdk() {
-          if (cmdkBackdrop) cmdkBackdrop.classList.remove('open');
-        }
-        if (cmdkOpenBtn) cmdkOpenBtn.addEventListener('click', openCmdk);
-        if (cmdkBackdrop) {
-          cmdkBackdrop.addEventListener('click', function (e) {
-            if (e.target === cmdkBackdrop) closeCmdk();
-          });
-        }
-        if (cmdkInput) {
-          cmdkInput.addEventListener('input', function () {
-            var q = cmdkInput.value.trim().toLowerCase();
-            cmdkItems.forEach(function (el) {
-              var lbl = el.getAttribute('data-cmdk-label') || '';
-              el.style.display = !q || lbl.indexOf(q) !== -1 ? '' : 'none';
-            });
-          });
         }
         document.addEventListener('keydown', function (e) {
           if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
             e.preventDefault();
-            if (cmdkBackdrop && cmdkBackdrop.classList.contains('open')) closeCmdk();
-            else openCmdk();
-          } else if (e.key === 'Escape') {
-            closeCmdk();
+            if (palette && palette.open) palette.close();
+            else openPalette();
           }
+        });
+
+        // Phase 5: Explicit opt-in first-party analytics (Neon Postgres backend).
+        var prefBtn = document.getElementById('dd-preferences-open');
+        var prefDialog = document.getElementById('dd-privacy-dialog');
+        var stateEl = document.getElementById('dd-tracking-state');
+        var gpcBlocked = !!(navigator.globalPrivacyControl || navigator.doNotTrack === '1');
+        var consentKey = 'dd-analytics';
+        var actKey = 'dd-activity';
+        function isTrackingEnabled() {
+          if (gpcBlocked) return false;
+          try { return localStorage.getItem(consentKey) === 'yes'; } catch (e) { return false; }
+        }
+        if (prefBtn && prefDialog && typeof prefDialog.showModal === 'function') {
+          prefBtn.addEventListener('click', function () {
+            if (stateEl) {
+              stateEl.textContent = gpcBlocked
+                ? 'Off by browser privacy signal (GPC / DNT).'
+                : isTrackingEnabled()
+                  ? 'Counting enabled (opt-in).'
+                  : 'Counting disabled (default off).';
+            }
+            prefDialog.showModal();
+          });
+          prefDialog.querySelectorAll('[data-dd-consent]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              var choice = btn.getAttribute('data-dd-consent');
+              try {
+                localStorage.setItem(consentKey, choice);
+                if (choice === 'no') localStorage.removeItem(actKey);
+              } catch (e) {}
+              prefDialog.close();
+              if (choice === 'yes' && isTrackingEnabled()) {
+                // Reset engagement timer on consent grant so pre-consent time is never counted.
+                visibleSince = document.visibilityState === 'visible' ? performance.now() : null;
+                firstSample = true;
+                sendView();
+                sendPulse();
+              } else if (choice === 'no') {
+                visibleSince = null;
+                try { localStorage.removeItem(pulseKey); } catch (e) {}
+              }
+            });
+          });
+        }
+        function sendView() {
+          if (!isTrackingEnabled() || document.visibilityState !== 'visible') return;
+          try {
+            var now = Date.now();
+            var day = new Date(now).toISOString().slice(0, 10);
+            var prev = JSON.parse(localStorage.getItem(actKey) || '{}');
+            var first = prev.day !== day;
+            var session = !prev.last || (now - prev.last) >= 1800000;
+            var page = location.pathname.replace(/\/+$/, '') || '/';
+            var source = 'Direct';
+            if (document.referrer) {
+              try {
+                var rh = new URL(document.referrer).hostname;
+                if (rh.indexOf('github.com') !== -1) source = 'GitHub';
+                else if (rh.indexOf('linkedin.com') !== -1 || rh.indexOf('lnkd.in') !== -1) source = 'LinkedIn';
+                else if (rh.indexOf('google.') !== -1) source = 'Google';
+                else if (rh === location.hostname) source = 'Internal';
+                else source = 'Referral';
+              } catch (e) {}
+            }
+            fetch('/api/visitors/event/', {
+              method: 'POST',
+              credentials: 'omit',
+              keepalive: true,
+              headers: {
+                'X-DD-Kind': 'view',
+                'X-DD-Page': page,
+                'X-DD-First': first ? '1' : '0',
+                'X-DD-Session': session ? '1' : '0',
+                'X-DD-Source': session ? source : (prev.source || source),
+                'X-DD-Width': String(screen.width || 0),
+              },
+            }).then(function (r) {
+              if (r.ok && isTrackingEnabled()) {
+                localStorage.setItem(actKey, JSON.stringify({ day: day, last: now, source: session ? source : (prev.source || source) }));
+              }
+            }).catch(function () {});
+          } catch (e) {}
+        }
+        if (isTrackingEnabled()) sendView();
+
+        // Active visitor pulse (once per 5m while visible) & visible-time engagement duration.
+        var pulseKey = 'dd-pulse';
+        var visibleSince = isTrackingEnabled() && document.visibilityState === 'visible' ? performance.now() : null;
+        var firstSample = true;
+        function sendPulse() {
+          if (!isTrackingEnabled() || document.visibilityState !== 'visible') return;
+          try {
+            var minute = Math.floor(Date.now() / 60000);
+            if (minute - Number(localStorage.getItem(pulseKey) || 0) < 5) return;
+            localStorage.setItem(pulseKey, String(minute));
+            fetch('/api/visitors/event/', {
+              method: 'POST',
+              credentials: 'omit',
+              keepalive: true,
+              headers: {
+                'X-DD-Kind': 'active',
+                'X-DD-Page': location.pathname.replace(/\/+$/, '') || '/',
+              },
+            }).catch(function () {});
+          } catch (e) {}
+        }
+        function sendEngagement() {
+          if (!isTrackingEnabled() || visibleSince === null) {
+            visibleSince = document.visibilityState === 'visible' ? performance.now() : null;
+            return;
+          }
+          var seconds = Math.min(3600, Math.floor((performance.now() - visibleSince) / 1000));
+          visibleSince = document.visibilityState === 'visible' ? performance.now() : null;
+          if (seconds < 1) return;
+          try {
+            var visit = JSON.parse(localStorage.getItem(actKey) || '{}');
+            fetch('/api/visitors/event/', {
+              method: 'POST',
+              credentials: 'omit',
+              keepalive: true,
+              headers: {
+                'X-DD-Kind': 'engagement',
+                'X-DD-Page': location.pathname.replace(/\/+$/, '') || '/',
+                'X-DD-Source': visit.source || 'Direct',
+                'X-DD-Seconds': String(seconds),
+                'X-DD-Sample': firstSample ? '1' : '0',
+                'X-DD-Session-Sample': visit.measured ? '0' : '1',
+              },
+            }).catch(function () {});
+            if (!visit.measured) {
+              localStorage.setItem(actKey, JSON.stringify({ day: visit.day, last: visit.last, source: visit.source, measured: true }));
+            }
+            firstSample = false;
+          } catch (e) {}
+        }
+        sendPulse();
+        setInterval(sendPulse, 30000);
+        setInterval(sendEngagement, 30000);
+        document.addEventListener('visibilitychange', function () {
+          sendEngagement();
+          sendPulse();
+        });
+
+        // Phase 15: Opt-in click engagement tracking (respects consent & GPC/DNT).
+        document.addEventListener('click', function (e) {
+          if (!isTrackingEnabled()) return;
+          var link = e.target.closest('a[href]');
+          if (!link) return;
+          var label = '';
+          if (link.hostname === 'github.com') label = 'GitHub';
+          else if (link.pathname === '/rss.xml') label = 'RSS';
+          else if (link.pathname.indexOf('/changelog') === 0) label = 'Changelog';
+          else if (link.pathname.indexOf('/roadmap') === 0) label = 'Roadmap';
+          else if (link.getAttribute('target') === '_blank' && /live/i.test(link.textContent || '')) label = 'Demo';
+          if (!label) return;
+          fetch('/api/visitors/event/', {
+            method: 'POST',
+            credentials: 'omit',
+            keepalive: true,
+            headers: {
+              'X-DD-Kind': 'click',
+              'X-DD-Page': location.pathname.replace(/\/+$/, '') || '/',
+              'X-DD-Label': label,
+            },
+          }).catch(function () {});
+        }, true);
+
+        // Lazy-loaded, theme-aware Mermaid renderer (zero JS cost on pages without diagrams).
+        function collectMermaidNodes() {
+          document.querySelectorAll('pre > code.language-mermaid').forEach(function (codeEl) {
+            var pre = codeEl.parentElement;
+            if (!pre) return;
+            var wrap = document.createElement('div');
+            wrap.className = 'mermaid';
+            wrap.setAttribute('data-mermaid-source', codeEl.textContent || '');
+            wrap.textContent = codeEl.textContent || '';
+            pre.replaceWith(wrap);
+          });
+          return Array.prototype.slice.call(document.querySelectorAll('.mermaid'));
+        }
+        function renderMermaid() {
+          var nodes = collectMermaidNodes();
+          if (!nodes.length) return;
+          nodes.forEach(function (n) {
+            if (!n.getAttribute('data-mermaid-source')) {
+              n.setAttribute('data-mermaid-source', n.textContent || '');
+            }
+          });
+          var isLight = root.getAttribute('data-theme') === 'light';
+          var run = function () {
+            if (!window.mermaid) return;
+            nodes.forEach(function (n) {
+              n.removeAttribute('data-processed');
+              n.textContent = n.getAttribute('data-mermaid-source') || '';
+            });
+            window.mermaid.initialize({
+              startOnLoad: false,
+              securityLevel: 'strict',
+              theme: isLight ? 'default' : 'dark',
+              themeVariables: isLight
+                ? {
+                    primaryColor: '#eef2eb',
+                    primaryTextColor: '#151716',
+                    primaryBorderColor: '#44730c',
+                    lineColor: '#44730c',
+                    fontFamily: 'Geist Variable, Inter, system-ui, sans-serif',
+                  }
+                : {
+                    primaryColor: '#191f22',
+                    primaryTextColor: '#f5f5f2',
+                    primaryBorderColor: '#b9ed74',
+                    lineColor: '#b9ed74',
+                    fontFamily: 'Geist Variable, Inter, system-ui, sans-serif',
+                  },
+            });
+            if (typeof window.mermaid.run === 'function') {
+              window.mermaid.run({ nodes: nodes }).catch(function () {});
+            }
+          };
+          if (window.mermaid) {
+            run();
+            return;
+          }
+          if (document.getElementById('dd-mermaid-script')) return;
+          var s = document.createElement('script');
+          s.id = 'dd-mermaid-script';
+          s.src = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
+          s.async = true;
+          s.onload = run;
+          document.head.appendChild(s);
+        }
+        renderMermaid();
+        if (themeBtn) {
+          themeBtn.addEventListener('click', function () {
+            setTimeout(renderMermaid, 30);
+          });
+        }
+
+        // Auto Table of Contents for long reads with 2+ headings inside .prose.
+        var prose = document.querySelector('main .prose');
+        var tocMount = document.getElementById('dd-toc-mount');
+        if (prose && tocMount) {
+          var headings = Array.prototype.slice.call(prose.querySelectorAll('h2, h3'));
+          if (headings.length >= 2) {
+            var list = document.createElement('nav');
+            list.className = 'dd-toc';
+            list.setAttribute('aria-label', 'On this page');
+            var title = document.createElement('small');
+            title.textContent = 'On this page';
+            list.appendChild(title);
+            headings.forEach(function (h, i) {
+              if (!h.id) {
+                h.id = (h.textContent || 'section-' + i)
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, '-')
+                  .replace(/^-|-$/g, '') || 'section-' + i;
+              }
+              var a = document.createElement('a');
+              a.href = '#' + h.id;
+              a.textContent = h.textContent || '';
+              if (h.tagName === 'H3') a.className = 'toc-sub';
+              list.appendChild(a);
+            });
+            tocMount.appendChild(list);
+          }
+        }
+
+        // Phase 17/21: Compact Copy link, Share, and local Bookmark row on reading pages.
+        var articleHeader = document.querySelector('.reading-layout .prose header');
+        if (articleHeader && !articleHeader.querySelector('.dd-read-actions')) {
+          var row = document.createElement('div');
+          row.className = 'dd-read-actions';
+          row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;';
+
+          var copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'filter-pill dd-copy-link';
+          copyBtn.textContent = 'Copy link';
+          copyBtn.addEventListener('click', function () {
+            if (!navigator.clipboard) return;
+            navigator.clipboard.writeText(location.href).then(function () {
+              copyBtn.textContent = 'Link copied';
+              setTimeout(function () { copyBtn.textContent = 'Copy link'; }, 1600);
+            }).catch(function () {});
+          });
+          row.appendChild(copyBtn);
+
+          if (navigator.share) {
+            var shareNative = document.createElement('button');
+            shareNative.type = 'button';
+            shareNative.className = 'filter-pill';
+            shareNative.textContent = 'Share';
+            shareNative.addEventListener('click', function () {
+              navigator.share({ title: document.title, url: location.href }).catch(function () {});
+            });
+            row.appendChild(shareNative);
+          }
+
+          var bmKey = 'dd-bookmarks';
+          var curPath = location.pathname;
+          var readBookmarks = function () {
+            try { return JSON.parse(localStorage.getItem(bmKey) || '[]'); } catch (e) { return []; }
+          };
+          var bmBtn = document.createElement('button');
+          bmBtn.type = 'button';
+          bmBtn.className = 'filter-pill';
+          var syncBm = function () {
+            var saved = readBookmarks().indexOf(curPath) !== -1;
+            bmBtn.textContent = saved ? 'Saved' : 'Bookmark';
+            bmBtn.setAttribute('aria-pressed', String(saved));
+          };
+          syncBm();
+          bmBtn.addEventListener('click', function () {
+            var list = readBookmarks();
+            var idx = list.indexOf(curPath);
+            if (idx === -1) list.push(curPath);
+            else list.splice(idx, 1);
+            try { localStorage.setItem(bmKey, JSON.stringify(list.slice(-50))); } catch (e) {}
+            syncBm();
+          });
+          row.appendChild(bmBtn);
+
+          articleHeader.appendChild(row);
+        }
+
+        // Phase 10 quick win: minimal Copy button on fenced code blocks.
+        document.querySelectorAll('.prose pre').forEach(function (pre) {
+          var code = pre.querySelector('code');
+          if (!code || pre.querySelector('.dd-copy-code')) return;
+          pre.style.position = 'relative';
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'dd-copy-code';
+          btn.textContent = 'Copy';
+          btn.setAttribute('aria-label', 'Copy code snippet');
+          btn.addEventListener('click', function () {
+            if (!navigator.clipboard) return;
+            navigator.clipboard.writeText(code.textContent || '').then(function () {
+              btn.textContent = 'Copied';
+              setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+            }).catch(function () {});
+          });
+          pre.appendChild(btn);
         });
       })();
     </script>

@@ -1,73 +1,60 @@
 import type { APIRoute } from 'astro';
 import { getRuntimeEnv } from '../../../../lib/studio/env';
 import { getStudioSnapshot } from '../../../../lib/studio/notion-studio';
-import { getKolkataWeekWindow, isInKolkataWeek } from '../../../../lib/studio/week-helpers';
+import { buildEditorialExportPackage, type ExportScope } from '../../../../lib/studio/editorial-export';
 
 export const prerender = false;
 
-export const GET: APIRoute = async ({ request, url }) => {
+export const GET: APIRoute = async ({ url }) => {
   const runtimeEnv = await getRuntimeEnv();
   const snapshot = await getStudioSnapshot({
     env: runtimeEnv,
     devOrigin: url.origin,
   });
 
-  const scopeAll = url.searchParams.get('scope') === 'all';
-  const weekWindow = getKolkataWeekWindow(url.searchParams.get('weekStart'));
-  const mediaById = new Map(snapshot.media.map((m) => [m.pageId, m]));
+  const scopeParam = url.searchParams.get('scope');
+  const scope: ExportScope =
+    scopeParam === 'all' ? 'all' : scopeParam === 'story' ? 'story' : 'week';
+  const weekStart = url.searchParams.get('weekStart');
+  const storyId = url.searchParams.get('storyId');
+  const format = url.searchParams.get('format') === 'json' ? 'json' : 'zip';
 
-  const inSelectedWeek = (dueAt: string | null | undefined) =>
-    scopeAll ? true : isInKolkataWeek(dueAt, weekWindow);
+  try {
+    const { zipBuffer, filename, report } = await buildEditorialExportPackage({
+      snapshot,
+      scope,
+      weekStart,
+      storyId,
+      diManifestPath: runtimeEnv.DI_MEDIA_MANIFEST_PATH,
+      diRoot: runtimeEnv.DI_ROOT,
+    });
 
-  const pkg = {
-    exportedAt: new Date().toISOString(),
-    timezone: 'Asia/Kolkata',
-    scope: scopeAll ? 'all' : 'week',
-    weekStart: weekWindow.weekStart,
-    weekEnd: weekWindow.weekEnd,
-    socialPosts: snapshot.calendar
-      .filter((c) => c.status !== 'Archived' && inSelectedWeek(c.dueAt))
-      .map((c) => ({
-        id: c.stableId || c.pageId,
-        platform: c.platform,
-        status: c.status,
-        title: c.title,
-        dueAt: c.dueAt,
-        markdown: c.markdown,
-        media: (c.mediaIds || [])
-          .map((id: string) => mediaById.get(id))
-          .filter(Boolean)
-          .map((m: any) => ({ title: m.title, alt: m.alt, status: m.status, assetUrl: m.assetUrl })),
-      })),
-    websiteCandidates: snapshot.publications
-      .filter((p) => p.status !== 'Archived' && inSelectedWeek(p.dueAt))
-      .map((p) => ({
-        id: p.stableId || p.pageId,
-        slug: p.slug,
-        title: p.title,
-        status: p.status,
-        revision: p.revision,
-        approvedRevision: p.approvedRevision,
-        publicApproval: p.publicApproval,
-        dueAt: p.dueAt,
-        markdown: p.markdown || '',
-        media: (p.mediaIds || [])
-          .map((id: string) => mediaById.get(id))
-          .filter(Boolean)
-          .map((m: any) => ({ title: m.title, alt: m.alt, status: m.status, assetUrl: m.assetUrl })),
-      })),
-  };
+    if (format === 'json') {
+      return new Response(`${JSON.stringify(report, null, 2)}\n`, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename.replace(/\.zip$/, '.json')}"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
 
-  const filename = scopeAll
-    ? 'daily-deploy-all-package.json'
-    : `daily-deploy-week-${weekWindow.weekStart}.json`;
-
-  return new Response(`${JSON.stringify(pkg, null, 2)}\n`, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${filename}"`,
-      'Cache-Control': 'no-store',
-    },
-  });
+    return new Response(new Uint8Array(zipBuffer), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'no-store',
+      },
+    });
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+      {
+        status: 400,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+      },
+    );
+  }
 };

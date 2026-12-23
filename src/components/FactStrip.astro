@@ -1,0 +1,22 @@
+---
+export interface FactItem {
+  value: string | number;
+  label: string;
+  href: string;
+}
+
+interface Props {
+  items: FactItem[];
+}
+
+const { items } = Astro.props;
+---
+
+<nav class="fact-strip" aria-label="Site metrics">
+  {items.map((item) => (
+    <a href={item.href}>
+      <strong>{item.value}</strong>
+      <span>{item.label}</span>
+    </a>
+  ))}
+</nav>

@@ -1,0 +1,54 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+<BaseLayout
+  title="Privacy"
+  description="How Daily Deploy handles optional usage statistics, browser storage, and reader feedback."
+>
+  <article class="prose" style="padding: clamp(20px, 4vw, 44px) 0;">
+    <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span>Your privacy</span></p>
+    <h1 style="font-size: clamp(36px, 5vw, 64px); margin: 14px 0 18px;">Privacy<span class="pub-accent-dot">.</span></h1>
+    <p class="lead">
+      Your privacy matters. Daily Deploy only collects anonymous usage statistics when you give permission. You can change your choice at any time.
+    </p>
+
+    <h2>What information do we collect?</h2>
+    <p>
+      If you opt in, the site counts anonymous totals such as page views, visits, sessions, link clicks (like GitHub or RSS), device type, browser family, and country. Countries with fewer than five sessions are grouped together.
+    </p>
+
+    <h2>Why do we collect it?</h2>
+    <p>
+      To understand which projects, journal entries, and articles readers find most useful so I can focus writing and engineering time on what helps most.
+    </p>
+
+    <h2>What information do we avoid collecting?</h2>
+    <p>
+      Daily Deploy never stores visitor IDs, IP addresses, full referrer URLs, search terms, query strings, or personal details in analytics. Global Privacy Control (GPC) and Do Not Track (DNT) always disable counting.
+    </p>
+
+    <h2>How long do we keep it?</h2>
+    <p>
+      Anonymous aggregate totals are kept for long-term comparisons across months and years. Temporary active-reader pulses expire after five minutes.
+    </p>
+
+    <h2>How can you change your preferences?</h2>
+    <p>
+      Select <strong>Analytics preferences</strong> in the footer at any time to allow or decline counting. Declining clears local activity timestamps and stops future events on this browser. Feedback sent through the footer form works independently and stays private.
+    </p>
+
+    <details style="margin-top: 28px; border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px;">
+      <summary style="cursor: pointer; font-weight: 550;">Technical details</summary>
+      <p class="muted" style="margin: 10px 0 8px;">
+        Anonymous aggregates are stored in a dedicated <code>dailydeploy</code> schema in Neon Postgres (separate from the sibling portfolio). Private reader feedback is stored separately in <code>dailydeploy.feedback</code> with a 20 submissions/minute rate limit.
+      </p>
+      <ul class="muted" style="margin: 0; padding-left: 1.25rem;">
+        <li><code>dd-theme</code> — Theme choice (light/dark).</li>
+        <li><code>dd-analytics</code> — Explicit opt-in preference.</li>
+        <li><code>dd-activity</code> — Local timestamps for UTC day / 30-min session flags (only after opt-in).</li>
+        <li><code>dd-bookmarks</code> — Pages you bookmarked locally.</li>
+        <li><code>dd-visited</code> (session storage) — Recently viewed pages in Quick Search.</li>
+      </ul>
+    </details>
+  </article>
+</BaseLayout>

@@ -1,0 +1,506 @@
+---
+// Phase 6: Lazy-loaded Visitor Dashboard dialog backed by /api/visitors/report (Neon Postgres).
+// Zero network requests until the user opens the dialog.
+---
+<button type="button" id="dd-visitors-open" class="pub-util-pill" aria-haspopup="dialog" aria-controls="dd-traffic-dialog">
+  <svg width="16" height="16" viewBox="0 0 18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none" aria-hidden="true">
+    <path d="M2 15v-4m5 4V3m5 12V8m4 7V5" />
+  </svg>
+  <span>Visitors</span>
+</button>
+
+<dialog id="dd-traffic-dialog" class="pub-dialog dd-traffic-dialog" aria-labelledby="dd-traffic-title">
+  <div class="pub-dialog-head">
+    <div>
+      <h2 id="dd-traffic-title">Visitor analytics</h2>
+      <span id="dd-active-count" class="mono" style="font-size: 0.78rem; color: var(--accent);"></span>
+    </div>
+    <form method="dialog">
+      <button class="pub-dialog-close" aria-label="Close visitor dashboard">Close ×</button>
+    </form>
+  </div>
+
+  <div class="dd-tabs" role="tablist" aria-label="Visitor report tabs">
+    <button type="button" role="tab" data-dd-tab="overview" aria-selected="true">Overview</button>
+    <button type="button" role="tab" data-dd-tab="activity" aria-selected="false">Activity</button>
+    <button type="button" role="tab" data-dd-tab="pages" aria-selected="false">Pages</button>
+    <button type="button" role="tab" data-dd-tab="audience" aria-selected="false">Audience</button>
+    <button type="button" role="tab" data-dd-tab="engagement" aria-selected="false">Engagement</button>
+    <button type="button" role="tab" data-dd-tab="milestones" aria-selected="false">Milestones</button>
+  </div>
+
+  <div class="dd-traffic-tools">
+    <div class="dd-ranges" role="group" aria-label="Reporting period">
+      {[1, 7, 30, 90, 180, 365].map((d) => (
+        <button type="button" data-dd-days={d} aria-pressed={d === 30 ? 'true' : 'false'}>
+          {d === 1 ? 'Today' : `${d}d`}
+        </button>
+      ))}
+    </div>
+    <form id="dd-custom-range" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;">
+      <input type="date" id="dd-start-date" aria-label="Start date" class="dd-date-input" />
+      <span class="muted" style="font-size:12px;">to</span>
+      <input type="date" id="dd-end-date" aria-label="End date" class="dd-date-input" />
+      <button type="submit" class="pub-dialog-close">Apply</button>
+    </form>
+      <button type="button" id="dd-hourly-btn" class="pub-dialog-close" aria-pressed="false" title="Available for ranges up to 7 days">Hourly</button>
+      <button type="button" id="dd-export-csv" class="pub-dialog-close" hidden>CSV ↓</button>
+  </div>
+
+  <div class="dd-traffic-body">
+    <p id="dd-traffic-status" class="muted" role="status"></p>
+    <button type="button" id="dd-traffic-retry" class="btn" hidden>Try again</button>
+
+    <div id="dd-traffic-panels" hidden>
+      <div data-dd-panel="overview">
+        <div class="dd-kpi-grid">
+          <article class="dd-kpi"><small>Daily visitors (est.)</small><strong id="dd-kpi-visitors">0</strong><span id="dd-delta-visitors" class="mono muted" style="font-size:11px;"></span></article>
+          <article class="dd-kpi"><small>Sessions</small><strong id="dd-kpi-sessions">0</strong><span id="dd-delta-sessions" class="mono muted" style="font-size:11px;"></span></article>
+          <article class="dd-kpi"><small>Page views</small><strong id="dd-kpi-views">0</strong><span id="dd-delta-views" class="mono muted" style="font-size:11px;"></span></article>
+        </div>
+        <div class="dd-chart-box">
+          <svg id="dd-trend-svg" viewBox="0 0 720 140" preserveAspectRatio="none" aria-label="Daily views trend"></svg>
+          <div id="dd-trend-axis" class="mono muted" style="display:flex;justify-content:space-between;font-size:11px;"></div>
+        </div>
+        <div class="dd-kpi-grid">
+          <article class="dd-kpi"><small>Avg visible time</small><strong id="dd-kpi-visible">—</strong></article>
+          <article class="dd-kpi"><small>Avg session time</small><strong id="dd-kpi-session-time">—</strong></article>
+          <article class="dd-kpi"><small>Measured sessions</small><strong id="dd-kpi-measured">0</strong></article>
+        </div>
+      </div>
+
+      <div data-dd-panel="activity" hidden>
+        <p class="muted" style="margin:0 0 10px;font-size:0.86rem;">Daily page views across the selected period.</p>
+        <div id="dd-activity-grid" class="dd-mini-heat"></div>
+      </div>
+
+      <div data-dd-panel="pages" hidden>
+        <div id="dd-pages-list" class="dd-rank-list"></div>
+      </div>
+
+      <div data-dd-panel="audience" hidden>
+        <div class="dd-rank-grid">
+          <section><h3>Channels</h3><div id="dd-b-channels"></div></section>
+          <section><h3>Devices</h3><div id="dd-b-devices"></div></section>
+          <section><h3>Sources</h3><div id="dd-b-sources"></div></section>
+          <section><h3>Browsers</h3><div id="dd-b-browsers"></div></section>
+          <section><h3>Systems</h3><div id="dd-b-systems"></div></section>
+          <section><h3>Countries</h3><div id="dd-b-countries"></div></section>
+        </div>
+      </div>
+
+      <div data-dd-panel="engagement" hidden>
+        <section><h3>Tracked link clicks</h3><div id="dd-b-clicks" class="dd-rank-list"></div></section>
+      </div>
+
+      <div data-dd-panel="milestones" hidden>
+        <p class="mono muted" id="dd-lifetime-summary" style="font-size:0.84rem;margin:0 0 14px;"></p>
+        <ul id="dd-milestones-list" class="dd-milestones"></ul>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<script is:inline>
+  (function () {
+    var openBtn = document.getElementById('dd-visitors-open');
+    var dialog = document.getElementById('dd-traffic-dialog');
+    if (!openBtn || !dialog || typeof dialog.showModal !== 'function') return;
+
+    var statusEl = document.getElementById('dd-traffic-status');
+    var retryBtn = document.getElementById('dd-traffic-retry');
+    var panelsWrap = document.getElementById('dd-traffic-panels');
+    var exportBtn = document.getElementById('dd-export-csv');
+    var activeCount = document.getElementById('dd-active-count');
+    var currentDays = 30;
+    var customStart = '';
+    var customEnd = '';
+    var isHourly = false;
+    var hourlyBtn = document.getElementById('dd-hourly-btn');
+    var lastData = null;
+    var ctrl = null;
+
+    function fmtDur(sec) {
+      if (sec == null) return 'No data';
+      return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+    }
+    function renderRanks(el, rows, unit) {
+      if (!el) return;
+      el.innerHTML = '';
+      if (!rows || !rows.length) {
+        el.textContent = 'No data in this period.';
+        return;
+      }
+      var max = Math.max.apply(null, rows.map(function (r) { return r[1]; }).concat([1]));
+      rows.forEach(function (pair) {
+        var row = document.createElement('div');
+        row.className = 'dd-rank-row';
+        row.style.setProperty('--share', Math.round((pair[1] / max) * 100) + '%');
+        var label = document.createElement('span');
+        label.textContent = pair[0];
+        var val = document.createElement('b');
+        val.textContent = pair[1].toLocaleString() + (unit ? ' ' + unit : '');
+        row.appendChild(label);
+        row.appendChild(val);
+        el.appendChild(row);
+      });
+    }
+    function render(data) {
+      lastData = data;
+      if (!data || !data.available) {
+        if (panelsWrap) panelsWrap.hidden = true;
+        if (exportBtn) exportBtn.hidden = true;
+        if (statusEl) statusEl.textContent = 'Analytics are temporarily unavailable. Please try again later.';
+        if (retryBtn) retryBtn.hidden = false;
+        return;
+      }
+      if (statusEl) statusEl.textContent = '';
+      if (panelsWrap) panelsWrap.hidden = false;
+      if (exportBtn) exportBtn.hidden = false;
+      if (activeCount) activeCount.textContent = data.activeBrowsers ? '● ' + data.activeBrowsers + ' active (5m)' : '';
+      document.getElementById('dd-kpi-visitors').textContent = (data.totals.visitors || 0).toLocaleString();
+      document.getElementById('dd-kpi-sessions').textContent = (data.totals.sessions || 0).toLocaleString();
+      document.getElementById('dd-kpi-views').textContent = (data.totals.views || 0).toLocaleString();
+      var setDelta = function (id, val) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = val == null ? 'No prior baseline' : (val > 0 ? '↑ +' : val < 0 ? '↓ ' : '→ ') + val + '% vs prior';
+      };
+      if (data.deltas) {
+        setDelta('dd-delta-visitors', data.deltas.visitors);
+        setDelta('dd-delta-sessions', data.deltas.sessions);
+        setDelta('dd-delta-views', data.deltas.views);
+      }
+      document.getElementById('dd-kpi-visible').textContent = fmtDur(data.averageVisibleSeconds);
+      document.getElementById('dd-kpi-session-time').textContent = fmtDur(data.averageSessionSeconds);
+      document.getElementById('dd-kpi-measured').textContent = (data.measuredSessions || 0).toLocaleString();
+
+      var svg = document.getElementById('dd-trend-svg');
+      var axis = document.getElementById('dd-trend-axis');
+      if (svg && data.series && data.series.length) {
+        var maxV = Math.max.apply(null, data.series.map(function (d) { return d.views; }).concat([1]));
+        var pts = data.series.map(function (d, i) {
+          var x = data.series.length === 1 ? 360 : (i / (data.series.length - 1)) * 720;
+          var y = 130 - (d.views / maxV) * 116;
+          return x.toFixed(1) + ',' + y.toFixed(1);
+        }).join(' ');
+        svg.innerHTML = '<polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="' + pts + '" />';
+        if (axis) axis.innerHTML = '<span>' + data.startDate + (data.granularity === 'hourly' ? ' (hourly UTC)' : '') + '</span><span>Peak ' + maxV.toLocaleString() + ' views</span><span>' + data.endDate + '</span>';
+      }
+
+      var heat = document.getElementById('dd-activity-grid');
+      if (heat && data.series) {
+        heat.innerHTML = '';
+        var peak = Math.max.apply(null, data.series.map(function (d) { return d.views; }).concat([1]));
+        data.series.forEach(function (d) {
+          var cell = document.createElement('span');
+          cell.title = d.date + ': ' + d.views + ' views';
+          cell.style.setProperty('--lvl', d.views ? Math.round(25 + (d.views / peak) * 75) + '%' : '0%');
+          heat.appendChild(cell);
+        });
+      }
+
+      renderRanks(document.getElementById('dd-pages-list'), (data.pages || []).map(function (p) { return [p.path, p.views]; }), 'views');
+      renderRanks(document.getElementById('dd-b-channels'), data.channels);
+      renderRanks(document.getElementById('dd-b-devices'), data.devices);
+      renderRanks(document.getElementById('dd-b-sources'), data.sources);
+      renderRanks(document.getElementById('dd-b-browsers'), data.browsers);
+      renderRanks(document.getElementById('dd-b-systems'), data.systems);
+      renderRanks(document.getElementById('dd-b-countries'), data.countries);
+      renderRanks(document.getElementById('dd-b-clicks'), data.clicks, 'clicks');
+
+      var lt = document.getElementById('dd-lifetime-summary');
+      if (lt) lt.textContent = 'All time: ' + (data.lifetime.views || 0).toLocaleString() + ' views · ' + (data.lifetime.sessions || 0).toLocaleString() + ' sessions · ' + (data.lifetime.visitors || 0).toLocaleString() + ' visitor-days';
+      var ml = document.getElementById('dd-milestones-list');
+      if (ml) {
+        ml.innerHTML = '';
+        (data.milestones || []).forEach(function (m) {
+          var li = document.createElement('li');
+          li.className = m.reached ? 'reached' : '';
+          li.textContent = (m.reached ? '◆ ' : '◇ ') + m.threshold.toLocaleString() + ' views' + (m.date ? ' · ' + m.date : '');
+          ml.appendChild(li);
+        });
+      }
+    }
+
+    function loadReport() {
+      if (ctrl) ctrl.abort();
+      ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      if (statusEl) statusEl.textContent = 'Loading visitor report…';
+      if (retryBtn) retryBtn.hidden = true;
+      var query = customStart && customEnd
+        ? 'start=' + encodeURIComponent(customStart) + '&end=' + encodeURIComponent(customEnd)
+        : 'days=' + currentDays;
+      if (isHourly) query += '&hourly=1';
+      fetch('/api/visitors/report/?' + query, { signal: ctrl ? ctrl.signal : undefined, credentials: 'omit' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(render)
+        .catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          if (panelsWrap) panelsWrap.hidden = true;
+          if (statusEl) statusEl.textContent = 'Couldn’t load analytics right now. The site itself is unaffected.';
+          if (retryBtn) retryBtn.hidden = false;
+        });
+    }
+
+    var pollTimer = null;
+    function startPoll() {
+      stopPoll();
+      pollTimer = setInterval(function () {
+        if (dialog.open && document.visibilityState === 'visible') loadReport();
+      }, 15000);
+    }
+    function stopPoll() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+    openBtn.addEventListener('click', function () {
+      dialog.showModal();
+      loadReport();
+      startPoll();
+    });
+    var customForm = document.getElementById('dd-custom-range');
+    if (hourlyBtn) {
+      hourlyBtn.addEventListener('click', function () {
+        isHourly = !isHourly;
+        hourlyBtn.setAttribute('aria-pressed', String(isHourly));
+        if (isHourly && currentDays > 7 && !(customStart && customEnd)) {
+          currentDays = 1;
+          dialog.querySelectorAll('[data-dd-days]').forEach(function (b) {
+            b.setAttribute('aria-pressed', String(b.getAttribute('data-dd-days') === '1'));
+          });
+        }
+        loadReport();
+      });
+    }
+    if (customForm) {
+      customForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var s = document.getElementById('dd-start-date').value;
+        var en = document.getElementById('dd-end-date').value;
+        if (!s || !en || s > en) return;
+        customStart = s;
+        customEnd = en;
+        dialog.querySelectorAll('[data-dd-days]').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+        loadReport();
+      });
+    }
+    if (retryBtn) retryBtn.addEventListener('click', loadReport);
+    dialog.querySelectorAll('[data-dd-tab]').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        var name = tab.getAttribute('data-dd-tab');
+        dialog.querySelectorAll('[data-dd-tab]').forEach(function (t) {
+          t.setAttribute('aria-selected', String(t === tab));
+        });
+        dialog.querySelectorAll('[data-dd-panel]').forEach(function (p) {
+          p.hidden = p.getAttribute('data-dd-panel') !== name;
+        });
+      });
+    });
+    dialog.querySelectorAll('[data-dd-days]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        currentDays = Number(btn.getAttribute('data-dd-days') || '30');
+        customStart = '';
+        customEnd = '';
+        dialog.querySelectorAll('[data-dd-days]').forEach(function (b) {
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
+        loadReport();
+      });
+    });
+    if (exportBtn) {
+      exportBtn.addEventListener('click', function () {
+        if (!lastData) return;
+        var esc = function (v) {
+          var s = String(v == null ? '' : v);
+          if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+          return '"' + s.replace(/"/g, '""') + '"';
+        };
+        var rows = [['Group', 'Label', 'Visitors', 'Sessions', 'Views', 'Count']];
+        (lastData.series || []).forEach(function (d) { rows.push(['Daily', d.date, d.visitors, d.sessions, d.views, '']); });
+        (lastData.pages || []).forEach(function (p) { rows.push(['Page', p.path, '', p.sessions, p.views, '']); });
+        [['Channel', lastData.channels], ['Device', lastData.devices], ['Source', lastData.sources], ['Browser', lastData.browsers], ['System', lastData.systems], ['Country', lastData.countries], ['Click', lastData.clicks]].forEach(function (pair) {
+          (pair[1] || []).forEach(function (r) { rows.push([pair[0], r[0], '', '', '', r[1]]); });
+        });
+        (lastData.milestones || []).forEach(function (m) { rows.push(['Milestone', m.threshold + ' views', '', '', '', m.reached ? 'reached' : 'pending']); });
+        var csv = rows.map(function (r) { return r.map(esc).join(','); }).join('\r\n');
+        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'dailydeploy-traffic-' + lastData.startDate + '-' + lastData.endDate + '.csv';
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+      });
+    }
+    dialog.addEventListener('close', function () {
+      stopPoll();
+      if (ctrl) ctrl.abort();
+    });
+  })();
+</script>
+
+<style>
+  .pub-util-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 12px;
+    color: var(--accent);
+    font: 500 0.84rem/1 var(--font-sans);
+    cursor: pointer;
+  }
+  .pub-util-pill:hover {
+    border-color: var(--accent);
+  }
+  .dd-traffic-dialog {
+    width: min(860px, 95vw);
+    max-height: 90dvh;
+  }
+  .dd-tabs {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 14px;
+  }
+  .dd-tabs button {
+    background: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    padding: 9px 4px;
+    color: var(--text-muted);
+    font: 550 0.84rem/1.2 var(--font-sans);
+    cursor: pointer;
+  }
+  .dd-tabs button[aria-selected='true'] {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .dd-traffic-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .dd-ranges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .dd-ranges button {
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    padding: 6px 8px;
+    color: var(--text-muted);
+    font: 500 0.78rem/1 var(--font-mono);
+    cursor: pointer;
+  }
+  .dd-ranges button[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .dd-date-input {
+    background: var(--canvas);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font: 500 0.78rem/1.2 var(--font-mono);
+  }
+  .dd-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin: 10px 0;
+  }
+  .dd-kpi {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .dd-kpi small {
+    display: block;
+    font: 500 11px/1.3 var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+  .dd-kpi strong {
+    font-size: clamp(20px, 2.8vw, 30px);
+    font-weight: 560;
+    font-variant-numeric: tabular-nums;
+  }
+  .dd-chart-box {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin: 10px 0;
+  }
+  #dd-trend-svg {
+    width: 100%;
+    height: 140px;
+    display: block;
+  }
+  .dd-mini-heat {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16px, 1fr));
+    gap: 4px;
+  }
+  .dd-mini-heat span {
+    aspect-ratio: 1;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--accent) var(--lvl), var(--border));
+  }
+  .dd-rank-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .dd-rank-grid h3 {
+    font-size: 0.92rem;
+    margin: 0 0 8px;
+  }
+  .dd-rank-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px;
+    margin-bottom: 4px;
+    border-radius: 6px;
+    font-size: 0.86rem;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 14%, transparent) var(--share), transparent 0);
+  }
+  .dd-milestones {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 8px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .dd-milestones li {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font: 500 0.84rem/1.3 var(--font-mono);
+    color: var(--text-muted);
+  }
+  .dd-milestones li.reached {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  @media (max-width: 680px) {
+    .dd-tabs { grid-template-columns: repeat(3, 1fr); }
+    .dd-kpi-grid, .dd-rank-grid { grid-template-columns: 1fr; }
+  }
+</style>

@@ -25,3 +25,28 @@
 - `DAILY_DEPLOY_PREVIEW=true` during `NODE_ENV=production` causes `astro build` to **fail immediately**.
 - `src/pages/preview/[...slug].astro` returns `[]` in `import.meta.env.PROD`, ensuring `dist/preview/` is never generated and drafts never appear in `/rss.xml`, `/sitemap.xml`, or public pages.
 - Preview never mutates Notion `Status`, `Public Approval`, or `Approved Revision`.
+
+
+---
+
+## Neon Postgres Analytics, Feedback & Git Activity Ops
+
+### 1. Database Setup (`neon/dailydeploy.sql`)
+- Analytics and feedback use **Neon Postgres** in a dedicated `dailydeploy` schema and least-privilege `dailydeploy_app` role (separate from the sibling `portfolio` schema and role).
+- Run `neon/dailydeploy.sql` once as the Neon database owner, set a strong password for `dailydeploy_app`, and store the connection string as a server-side secret:
+  - `DAILYDEPLOY_DATABASE_URL` (preferred) or `DATABASE_URL`
+- Never commit connection strings or expose them to `src/pages/` client bundles.
+
+### 2. Independent Feature Flags / Rollback Switches
+Set in Cloudflare runtime environment variables to disable immediately without a rebuild:
+- `DAILYDEPLOY_ANALYTICS_ENABLED=false` — stops event writes (`204`) and returns `{ available: false }` from `/api/visitors/report`.
+- `DAILYDEPLOY_FEEDBACK_ENABLED=false` — returns `503` from `/api/feedback`.
+
+All public reading routes remain 100% functional when Neon Postgres is unconfigured or disabled.
+
+### 3. Daily Git Commit Activity Sync
+Run read-only commit aggregation across sibling repositories into `data/activity/git-commits.json`:
+```powershell
+npm run sync:git
+```
+This captures `--no-merges` commit dates only (no commit messages, emails, or source contents). Rebuild (`npm run build`) to publish updated counts on the homepage, `/journal/`, and `/activity/`.

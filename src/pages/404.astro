@@ -1,14 +1,15 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 ---
-<BaseLayout title="Page Not Found" description="The requested page could not be found.">
-  <section class="card reveal" style="max-width: 560px; margin: 2.5rem auto; padding: 2rem;">
-    <p class="mono badge badge-accent" style="margin: 0 0 0.75rem;">404</p>
-    <h1>Page Not Found</h1>
+<BaseLayout title="Page Not Found" description="The requested page could not be found." hideFeedback={true}>
+  <section class="page-header" style="max-width: 640px; margin: 2rem auto; border-bottom: none;">
+    <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span>404</span></p>
+    <h1>Page not found<span class="pub-accent-dot">.</span></h1>
     <p class="lead">The route you requested does not exist or has been unpublished.</p>
-    <div class="hero-actions" style="margin-top: 1.5rem;">
-      <a class="btn btn-primary" href="/">Return Home</a>
-      <a class="btn" href="/journal/">Browse Journal</a>
+    <div class="pub-hero-actions" style="margin-top: 1.5rem;">
+      <a class="btn btn-primary" href="/">Return home →</a>
+      <a class="btn" href="/journal/">Browse journal →</a>
+      <button type="button" class="btn" onclick="document.getElementById('cmdk-open-btn')?.click()">Search site</button>
     </div>
   </section>
 </BaseLayout>

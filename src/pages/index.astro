@@ -1,121 +1,199 @@
 ---
-import BaseLayout from "../layouts/BaseLayout.astro";
-import ActivityHeatmap from "../components/ActivityHeatmap.astro";
-import ProjectCard from "../components/ProjectCard.astro";
-import JournalCard from "../components/JournalCard.astro";
-import ArticleCard from "../components/ArticleCard.astro";
-import { contentProvider } from "../lib/content";
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ActivityHeatmap from '../components/ActivityHeatmap.astro';
+import ProjectCard from '../components/ProjectCard.astro';
+import ArticleCard from '../components/ArticleCard.astro';
+import { contentProvider } from '../lib/content';
 
-const profile = contentProvider.getProfile();
-const stats = contentProvider.getStats();
-const heatmap = contentProvider.getActivityHeatmap(364);
-const featuredProjects = contentProvider
-  .getProjects()
-  .filter((p) => p.featured);
+const commitHeatmap = contentProvider.getCommitHeatmap(364);
+const publishingHeatmap = contentProvider.getPublishingHeatmap(364);
+const allProjects = contentProvider.getProjects();
+const featuredProjects = (allProjects.filter((p) => p.featured).length > 0
+  ? allProjects.filter((p) => p.featured)
+  : allProjects
+).slice(0, 3);
 const latestJournal = contentProvider.getJournalEntries().slice(0, 4);
 const latestArticles = contentProvider.getArticles().slice(0, 2);
+
+const newestEntry = latestJournal[0];
+const newestDateLabel = newestEntry
+  ? new Date(newestEntry.developedAt).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'Asia/Kolkata',
+    })
+  : null;
+
+const paths = Array.from({ length: 30 }, (_, i) =>
+  Array.from({ length: 91 }, (_, j) => {
+    const x = j * 6.6;
+    const hill = (center: number, width: number) => Math.exp(-(((x - center) / width) ** 2));
+    const y =
+      260 +
+      i * 3.6 -
+      (175 - i * 2.1) * hill(350 + i * 2, 78 + i * 0.65) -
+      (94 - i * 0.9) * hill(170 - i, 86) -
+      62 * hill(525 - i * 2.8, 56) +
+      7 * Math.sin(x / 25 + i * 0.08) +
+      3.5 * Math.sin(x / 12 - i * 0.1);
+    return `${j ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }).join('')
+);
 ---
 
 <BaseLayout
   title="Daily Deploy"
-  description="Daily Deploy — Automated technical publishing, engineering journal, and systems portfolio by SMARTSKA97  ."
+  description="A public engineering journal documenting the projects I build, the problems I solve, and the lessons I learn along the way."
 >
-  <section class="hero-grid reveal" aria-labelledby="hero-title">
-    <div>
-      <p class="mono badge badge-accent" style="margin: 0 0 0.85rem;">
-        Engineering Portfolio &amp; Journal
-      </p>
-      <h1 id="hero-title">Daily Deploy</h1>
-      <p class="lead"></p>
-      <p class="muted" style="max-width: 62ch; margin-bottom: 0;">
-        Daily build logs, architecture deep dives, and production
-        systems—combining static-first Astro delivery, contract-validated Notion
-        pipelines, and edge-native tooling.
-      </p>
-      <div class="hero-actions">
-        <a class="btn btn-primary" href="/projects/">
-          Explore Projects
-        </a>
-        <a class="btn" href="/journal/">
-          Engineering Journal
-        </a>
-        <a class="btn" href="/about/">
-          About &amp; Resume
-        </a>
-      </div>
-    </div>
-
-    <aside class="hero-panel" aria-label="Development statistics">
-      <div
-        class="mono muted"
-        style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.75rem;"
-      >
-        Engineering Snapshot
-      </div>
-      <div class="stats-grid reveal-stagger" style="margin: 0;">
-        <div class="stat-box">
-          <div class="stat-value">{stats.activeProjects}</div>
-          <div class="stat-label">Active Projects</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-value">{stats.totalJournalEntries}</div>
-          <div class="stat-label">Journal Entries</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-value">{stats.totalArticles}</div>
-          <div class="stat-label">Technical Articles</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-value">{stats.totalReleases}</div>
-          <div class="stat-label">Tracked Releases</div>
-        </div>
-      </div>
-    </aside>
-  </section>
-
-  <section class="section" aria-label="Development activity">
-    <ActivityHeatmap days={heatmap} />
-  </section>
-
-  <section class="section" aria-labelledby="featured-projects-heading">
-    <div class="section-header">
-      <h2 id="featured-projects-heading">Featured Projects</h2>
-      <a href="/projects/" class="section-link">
-        All projects &rarr;
-      </a>
-    </div>
-    <div class="grid grid-2 reveal-stagger">
-      {featuredProjects.map((project) => (
-        <ProjectCard project={project} />
+  <section class="pub-hero" aria-labelledby="hero-title">
+    <svg class="pub-hero-art" viewBox="0 0 600 460" aria-hidden="true">
+      {paths.map((d) => (
+        <path d={d} />
       ))}
+    </svg>
+    <p class="eyebrow">
+      <span class="eyebrow-dot" aria-hidden="true"></span>
+      <span>Engineering journal</span>
+    </p>
+    <h1 id="hero-title">
+      Daily<br />Deploy<span class="pub-accent-dot">.</span>
+    </h1>
+    <p class="pub-hero-lead">
+      A public engineering journal documenting the projects I build, the problems I solve, and the lessons I learn along the way.
+    </p>
+    <div class="pub-hero-actions">
+      <a class="btn btn-primary" href="/projects/">Explore projects →</a>
+      <a class="btn" href="/journal/">Read the journal →</a>
     </div>
   </section>
 
-  <section class="section" aria-labelledby="latest-journal-heading">
+  {newestEntry && (
+    <a class="latest-strip" href={`/journal/${newestEntry.slug}/`}>
+      <span class="latest-strip-label">
+        <span class="eyebrow-dot" aria-hidden="true"></span>
+        <span>Latest update{newestDateLabel ? ` · ${newestDateLabel}` : ''}</span>
+      </span>
+      <span class="latest-strip-title">{newestEntry.title}</span>
+      <span class="latest-strip-arrow" aria-hidden="true">→</span>
+    </a>
+  )}
+
+  {featuredProjects.length > 0 && (
+    <section class="section" aria-labelledby="featured-projects-heading">
+      <div class="section-header">
+        <h2 id="featured-projects-heading">Featured projects<span class="pub-accent-dot">.</span></h2>
+        <a href="/projects/" class="section-link">All projects →</a>
+      </div>
+      <div class="grid grid-3">
+        {featuredProjects.map((project) => (
+          <ProjectCard project={project} />
+        ))}
+      </div>
+    </section>
+  )}
+
+  {latestJournal.length > 0 && (
+    <section class="section" aria-labelledby="latest-journal-heading">
+      <div class="section-header">
+        <h2 id="latest-journal-heading">Recent journal<span class="pub-accent-dot">.</span></h2>
+        <a href="/journal/" class="section-link">All entries →</a>
+      </div>
+      <div class="journal-list">
+        {latestJournal.map((entry) => {
+          const dateLabel = new Date(entry.developedAt).toLocaleDateString('en-GB', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            timeZone: 'Asia/Kolkata',
+          });
+          return (
+            <a class="journal-row" href={`/journal/${entry.slug}/`}>
+              <span class="journal-row-date">{dateLabel}</span>
+              <div>
+                <h3 class="journal-row-title">{entry.title}</h3>
+                <p class="journal-row-summary">{entry.summary}</p>
+              </div>
+              <span class="journal-row-arrow" aria-hidden="true">↗</span>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  )}
+
+  {latestArticles.length > 0 && (
+    <section class="section" aria-labelledby="latest-articles-heading">
+      <div class="section-header">
+        <h2 id="latest-articles-heading">Articles<span class="pub-accent-dot">.</span></h2>
+        <a href="/articles/" class="section-link">All articles →</a>
+      </div>
+      <div class="grid grid-2">
+        {latestArticles.map((article) => (
+          <ArticleCard article={article} />
+        ))}
+      </div>
+    </section>
+  )}
+
+  <section class="section" aria-label="Activity history">
     <div class="section-header">
-      <h2 id="latest-journal-heading">Daily Engineering Journal</h2>
-      <a href="/journal/" class="section-link">
-        Full timeline &rarr;
-      </a>
+      <h2>Activity<span class="pub-accent-dot">.</span></h2>
+      <a href="/changelog/" class="section-link">Changelog →</a>
     </div>
-    <div class="grid grid-2 reveal-stagger">
-      {latestJournal.map((entry) => (
-        <JournalCard entry={entry} />
-      ))}
-    </div>
+    <ActivityHeatmap
+      commitDays={commitHeatmap}
+      publishingDays={publishingHeatmap}
+      title="Last 52 weeks"
+      idPrefix="home-hm"
+    />
   </section>
 
-  <section class="section" aria-labelledby="latest-articles-heading">
+  <section class="section" aria-labelledby="about-strip-heading">
     <div class="section-header">
-      <h2 id="latest-articles-heading">Technical Articles</h2>
-      <a href="/articles/" class="section-link">
-        All articles &rarr;
-      </a>
+      <h2 id="about-strip-heading">About Daily Deploy<span class="pub-accent-dot">.</span></h2>
+      <a href="/about/" class="section-link">More about me →</a>
     </div>
-    <div class="grid grid-2 reveal-stagger">
-      {latestArticles.map((article) => (
-        <ArticleCard article={article} />
-      ))}
-    </div>
+    <p class="lead" style="margin: 0; max-width: 68ch;">
+      I write down architecture decisions, experiments, and fixes as I build personal apps and tools — so you can explore the work, follow the progress, and learn from the trade-offs.
+    </p>
   </section>
 </BaseLayout>
+
+<style>
+  .latest-strip {
+    display: flex;
+    align-items: center;
+    gap: 12px 18px;
+    flex-wrap: wrap;
+    padding: 14px 18px;
+    margin: 0 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 4%, var(--bg));
+    color: inherit;
+    text-decoration: none;
+  }
+  .latest-strip:hover {
+    border-color: var(--accent);
+    text-decoration: none;
+  }
+  .latest-strip-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 500 12px/1.4 var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .latest-strip-title {
+    font-weight: 550;
+    color: var(--text);
+    flex: 1 1 200px;
+  }
+  .latest-strip-arrow {
+    color: var(--accent);
+    font-size: 1.05rem;
+  }
+</style>

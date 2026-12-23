@@ -1,4 +1,6 @@
+import gitCommitsData from '../../../data/activity/git-commits.json';
 import { getNotionPublishedEntries } from './published-provider';
+import { PORTFOLIO_PERSONAL_PROJECTS } from './portfolio-projects';
 import {
   MOCK_ARTICLES,
   MOCK_CHANGELOG,
@@ -11,6 +13,7 @@ import type {
   ContentProvider,
   DevStats,
   JournalEntry,
+  Project,
   RoadmapItem,
   TechnicalArticle,
 } from './types';
@@ -21,19 +24,41 @@ function toDateKey(isoOrDate: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+function loadGitCommitCounts(): Record<string, number> {
+  const data = gitCommitsData as { byDate?: Record<string, number> };
+  return data && typeof data.byDate === 'object' && data.byDate ? data.byDate : {};
+}
+
 export class CompositeContentProvider implements ContentProvider {
   private _journalCache: JournalEntry[] | null = null;
+  private _projectsCache: Project[] | null = null;
 
   getProfile() {
     return MOCK_PROFILE;
   }
 
-  getProjects() {
-    return [...MOCK_PROJECTS].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  getProjects(): Project[] {
+    if (this._projectsCache) return this._projectsCache;
+    const bySlug = new Map<string, Project>();
+    // Seed with existing mock projects so legacy slugs stay valid.
+    for (const proj of MOCK_PROJECTS) bySlug.set(proj.slug, proj);
+    // Overlay synced personal projects from portfolio (richer case studies, Mermaid, images).
+    for (const proj of PORTFOLIO_PERSONAL_PROJECTS) {
+      const existing = bySlug.get(proj.slug);
+      bySlug.set(proj.slug, existing ? {
+        ...existing,
+        ...proj,
+        roadmap: proj.roadmap.length > 0 ? proj.roadmap : existing.roadmap,
+      } : proj);
+    }
+    this._projectsCache = [...bySlug.values()].sort(
+      (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+    );
+    return this._projectsCache;
   }
 
   getProjectBySlug(slug: string) {
-    return MOCK_PROJECTS.find((p) => p.slug === slug);
+    return this.getProjects().find((p) => p.slug === slug);
   }
 
   getJournalEntries(): JournalEntry[] {
@@ -83,44 +108,60 @@ export class CompositeContentProvider implements ContentProvider {
   }
 
   getRoadmap(): RoadmapItem[] {
-    return MOCK_PROJECTS.flatMap((p) => p.roadmap);
+    return this.getProjects().flatMap((p) => p.roadmap);
   }
 
-  /**
-   * Computes development activity deterministically from actual journal entries, articles, and releases.
-   * Never fabricates activity counts.
-   */
-  getActivityHeatmap(days = 84): ActivityDay[] {
-    const counts = new Map<string, number>();
-
-    for (const entry of this.getJournalEntries()) {
-      const k = toDateKey(entry.developedAt);
-      if (k) counts.set(k, (counts.get(k) || 0) + 1);
-    }
-    for (const article of this.getArticles()) {
-      const k = toDateKey(article.publishedAt);
-      if (k) counts.set(k, (counts.get(k) || 0) + 1);
-    }
-    for (const rel of this.getChangelog()) {
-      const k = toDateKey(rel.date);
-      if (k) counts.set(k, (counts.get(k) || 0) + 1);
-    }
-
+  private buildHeatmapFromCounts(counts: Map<string, number>, days: number): ActivityDay[] {
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
     const result: ActivityDay[] = [];
-
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(today);
       d.setUTCDate(today.getUTCDate() - i);
       const dateStr = d.toISOString().slice(0, 10);
       const count = counts.get(dateStr) || 0;
       const level: 0 | 1 | 2 | 3 | 4 =
-        count === 0 ? 0 : count === 1 ? 1 : count === 2 ? 2 : count <= 4 ? 3 : 4;
+        count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 6 ? 3 : 4;
       result.push({ date: dateStr, count, level });
     }
-
     return result;
+  }
+
+  getCommitHeatmap(days = 84): ActivityDay[] {
+    const counts = new Map<string, number>();
+    const gitByDate = loadGitCommitCounts();
+    for (const [dateKey, n] of Object.entries(gitByDate)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && Number.isFinite(Number(n)) && Number(n) > 0) {
+        counts.set(dateKey, (counts.get(dateKey) || 0) + Number(n));
+      }
+    }
+    return this.buildHeatmapFromCounts(counts, days);
+  }
+
+  getPublishingHeatmap(days = 84): ActivityDay[] {
+    const counts = new Map<string, number>();
+    const addCount = (dateKey: string) => {
+      if (!dateKey) return;
+      counts.set(dateKey, (counts.get(dateKey) || 0) + 1);
+    };
+    for (const entry of this.getJournalEntries()) addCount(toDateKey(entry.developedAt));
+    for (const article of this.getArticles()) addCount(toDateKey(article.publishedAt));
+    for (const rel of this.getChangelog()) addCount(toDateKey(rel.date));
+    return this.buildHeatmapFromCounts(counts, days);
+  }
+
+  /**
+   * Combined development & publishing activity (kept for backwards compatibility).
+   */
+  getActivityHeatmap(days = 84): ActivityDay[] {
+    const counts = new Map<string, number>();
+    for (const d of this.getCommitHeatmap(days)) {
+      if (d.count > 0) counts.set(d.date, (counts.get(d.date) || 0) + d.count);
+    }
+    for (const d of this.getPublishingHeatmap(days)) {
+      if (d.count > 0) counts.set(d.date, (counts.get(d.date) || 0) + d.count);
+    }
+    return this.buildHeatmapFromCounts(counts, days);
   }
 
   getStats(): DevStats {

@@ -1,0 +1,150 @@
+---
+import { feedbackTopics } from '../lib/traffic/attribution';
+---
+<button type="button" id="dd-feedback-open" class="pub-feedback-link" aria-haspopup="dialog" aria-controls="dd-feedback-dialog">
+  Give feedback ↗
+</button>
+
+<dialog id="dd-feedback-dialog" class="pub-dialog" aria-labelledby="dd-feedback-title">
+  <div class="pub-dialog-head">
+    <h2 id="dd-feedback-title">What could be better?</h2>
+    <form method="dialog">
+      <button class="pub-dialog-close" aria-label="Close feedback">Close ×</button>
+    </form>
+  </div>
+  <p class="mono muted" style="font-size: 0.78rem; margin: 0 0 12px;">
+    Page: {Astro.url.pathname}
+  </p>
+  <form id="dd-feedback-form" style="display: grid; gap: 14px;">
+    <label style="display: grid; gap: 6px; font-size: 0.9rem;">
+      <span>Feedback type</span>
+      <select name="topic" class="search-input" style="min-height: 42px;">
+        {feedbackTopics.map((topic) => <option value={topic}>{topic}</option>)}
+      </select>
+    </label>
+    <fieldset style="border: 0; padding: 0; margin: 0;">
+      <legend style="font-size: 0.9rem; margin-bottom: 6px;">How useful was this page? (Optional)</legend>
+      <div class="dd-ratings">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <label>
+            <input type="radio" name="rating" value={i} />
+            <span>{i}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+    <label style="display: grid; gap: 6px; font-size: 0.9rem;">
+      <span>Message</span>
+      <textarea
+        name="message"
+        rows="4"
+        required
+        maxlength="1200"
+        placeholder="Outdated detail, broken link, or suggestion…"
+        class="search-input"
+      ></textarea>
+    </label>
+    <input type="text" name="website" hidden tabindex="-1" autocomplete="off" aria-hidden="true" />
+    <p class="muted" style="font-size: 0.8rem; margin: 0;">
+      Stored privately in Neon Postgres (<code>dailydeploy.feedback</code>), independent of analytics consent. <a href="/privacy/">Privacy</a>
+    </p>
+    <button type="submit" class="btn btn-primary">Send feedback →</button>
+  </form>
+  <p id="dd-feedback-status" role="status" aria-live="polite" style="margin: 12px 0 0; color: var(--accent); font-size: 0.9rem;"></p>
+</dialog>
+
+<script is:inline>
+  (function () {
+    var openBtn = document.getElementById('dd-feedback-open');
+    var dialog = document.getElementById('dd-feedback-dialog');
+    var form = document.getElementById('dd-feedback-form');
+    var status = document.getElementById('dd-feedback-status');
+    if (!openBtn || !dialog || !form || typeof dialog.showModal !== 'function') return;
+
+    openBtn.addEventListener('click', function () {
+      form.hidden = false;
+      if (status) status.textContent = '';
+      dialog.showModal();
+    });
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var submit = form.querySelector('button[type="submit"]');
+      if (submit && submit.disabled) return;
+      var fd = new FormData(form);
+      var msg = String(fd.get('message') || '').trim();
+      if (!msg) {
+        if (status) status.textContent = 'Please write a message first.';
+        return;
+      }
+      if (submit) submit.disabled = true;
+      if (status) status.textContent = 'Sending…';
+      fetch('/api/feedback/', {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: String(fd.get('topic') || ''),
+          rating: Number(fd.get('rating') || 0),
+          message: msg,
+          website: String(fd.get('website') || ''),
+          page: location.pathname.replace(/\/+$/, '') || '/',
+        }),
+      })
+        .then(function (r) {
+          if (r.status === 429) {
+            if (status) status.textContent = 'Too many submissions. Try again in a minute.';
+            return;
+          }
+          if (r.status !== 201 && r.status !== 204) throw new Error('HTTP ' + r.status);
+          form.reset();
+          form.hidden = true;
+          if (status) status.textContent = 'Thanks for the feedback — saved to the private inbox.';
+        })
+        .catch(function () {
+          if (status) status.textContent = 'Feedback service is currently unavailable. Please retry later.';
+        })
+        .finally(function () {
+          if (submit) submit.disabled = false;
+        });
+    });
+  })();
+</script>
+
+<style>
+  .pub-feedback-link {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent);
+    font: 500 0.86rem/1 var(--font-sans);
+    cursor: pointer;
+  }
+  .dd-ratings {
+    display: flex;
+    gap: 8px;
+  }
+  .dd-ratings label {
+    position: relative;
+    flex: 1;
+  }
+  .dd-ratings input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .dd-ratings span {
+    display: block;
+    text-align: center;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font: 500 0.9rem/1 var(--font-mono);
+  }
+  .dd-ratings input:checked + span {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+  }
+</style>
