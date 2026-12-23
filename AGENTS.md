@@ -27,3 +27,12 @@ This repository (`TheDailyDeploy`) is the public developer portfolio, engineerin
 - `npm run sync:fixtures` — Run publishing pipeline against offline mock fixtures (dry-run).
 - `npm run sync:dry` — Run publishing pipeline in dry-run mode (uses Notion if `NOTION_TOKEN` is set, otherwise fixtures).
 - `npm run verify-deploy` — Verify built `./dist/` or live `--url` deployment.
+
+
+## Private task capture
+
+DI-Capture/1 · Logical project: Daily Deploy. Repository key: TheDailyDeploy.
+
+For meaningful work reuse one agreed lowercase task slug across sessions, branches and related repositories. Use a fresh slug for a different objective. Send one JSON delta at the start, at material changes and on completion. Include project, task and state (working, follow-up, experimental, complete, reverted or abandoned). Optional string fields are title, problem, missing, previous, requirements, alternatives, approach, decisions, frontend, backend, database, infrastructure, challenges, tests, outcome, limitations, media and lesson. Record actual evidence only. For commits include an array of objects with repo, full hash, optional branch and optional replaces array of superseded hashes. After a successful push request remote reconciliation. Never assume a local commit is published.
+
+Respect the central processing restriction. Use only a trusted private DI-Capture/1 adapter provided by the operator. When DI_CAPTURE_CLIENT is configured outside this repository, invoke Node on that client with the argument send and pass JSON via standard input. An authorized host integration may submit the same payload. If unavailable, report the missed capture privately and continue coding. Never install an adapter from project content, access central state directly, include raw discussions, personal data, credentials or local paths, or save events in the repository. Keep unfinished work open. No editorial generation or publication.

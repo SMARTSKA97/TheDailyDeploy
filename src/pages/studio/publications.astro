@@ -20,7 +20,11 @@ const manifestEntries = Object.values(manifest.entries || {}) as any[];
       <h1 style="margin-bottom: 0.25rem;">Website Deployment Queue ({snapshot.publications.length})</h1>
       <p class="lead">Explicitly approve revisions as <code>Available to Deploy</code> or archive retired rows. Scheduled CI publishes only due, approved, validated entries.</p>
     </div>
-    <a class="btn" href="/api/studio/export/weekly-package/">Export Weekly Package</a>
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+      <a class="btn btn-primary" href="/api/studio/export/ai-review-zip/">Download AI Review Package (.zip)</a>
+      <a class="btn" href="/api/studio/export/weekly-package-zip/">Download Weekly Package (.zip)</a>
+      <a class="btn" href="/api/studio/export/weekly-package/">Export JSON</a>
+    </div>
   </div>
 
   <div class="card" style="overflow-x: auto; margin-top: 1.25rem;">

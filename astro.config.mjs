@@ -172,6 +172,29 @@ function studioDevBridgePlugin() {
           res.end('Error');
         }
       });
+
+      server.middlewares.use('/__studio/notion-media-file', async (req, res, next) => {
+        if (req.method !== 'GET') return next();
+        try {
+          const u = new URL(req.url || '', 'http://127.0.0.1');
+          const pageId = u.searchParams.get('pageId') || '';
+          const { fetchNotionPageAttachment } = await import('./src/lib/studio/notion-media-proxy.ts');
+          const result = await fetchNotionPageAttachment(pageId);
+          if (!result.ok || !result.data) {
+            res.statusCode = result.statusCode || 404;
+            res.end(result.error || 'Not found');
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', result.contentType || 'application/octet-stream');
+          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.end(Buffer.from(result.data));
+        } catch (err) {
+          res.statusCode = 500;
+          res.end('Error');
+        }
+      });
     },
   };
 }

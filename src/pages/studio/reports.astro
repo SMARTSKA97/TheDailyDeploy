@@ -1,0 +1,150 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { getStudioSnapshot } from '../../lib/studio/notion-studio';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import type { StudioSession } from '../../lib/studio/auth';
+
+export const prerender = false;
+
+const session = (Astro.locals as any).studioSession as StudioSession;
+const runtimeEnv = await getRuntimeEnv();
+const snapshot = await getStudioSnapshot({ env: runtimeEnv, devOrigin: Astro.url.origin });
+
+const storyIdsWithDrafts = new Set(snapshot.calendar.flatMap((c) => c.storyIds || []));
+const unusedStories = snapshot.stories.filter((s) => !storyIdsWithDrafts.has(s.pageId));
+
+const byPlatform: Record<string, { total: number; draft: number; scheduled: number; published: number }> = {};
+for (const c of snapshot.calendar) {
+  const p = c.platform || 'Unassigned';
+  if (!byPlatform[p]) byPlatform[p] = { total: 0, draft: 0, scheduled: 0, published: 0 };
+  byPlatform[p].total++;
+  if (c.status === 'Scheduled') byPlatform[p].scheduled++;
+  else if (c.status === 'Published') byPlatform[p].published++;
+  else byPlatform[p].draft++;
+}
+---
+<StudioLayout title="Weekly Automation Reports" session={session}>
+  <h1>Weekly Automation Reports</h1>
+  <p class="lead">Live Developer Intelligence pipeline inventory, <code>weekly/v1</code> run reports, and isolated rehearsal separation.</p>
+
+  <div class="stats-grid">
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.stories.length}</div>
+      <div class="stat-label">Engineering Stories</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{unusedStories.length}</div>
+      <div class="stat-label">Unused Candidates</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.calendar.length}</div>
+      <div class="stat-label">Production Drafts</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.publications.length}</div>
+      <div class="stat-label">Daily Deploy Articles</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.media.length}</div>
+      <div class="stat-label">Notion Media Assets</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-value">{snapshot.journal.length}</div>
+      <div class="stat-label">Journal Commits</div>
+    </div>
+  </div>
+
+  <!-- Weekly/v1 Reports from Development Journal Notes -->
+  <section class="section">
+    <h2>Developer Intelligence Runs (<code>weekly/v1</code>)</h2>
+    {snapshot.weeklyReports.length === 0 ? (
+      <div class="card"><p class="muted" style="margin: 0;">No <code>weekly/v1</code> automation reports found in Development Journal Notes.</p></div>
+    ) : (
+      <div class="grid" style="gap: 1rem;">
+        {snapshot.weeklyReports.map((item) => {
+          const r = item.report;
+          const isIsolated = item.synthetic || Boolean(r.isolated) || Boolean(r.rehearsal);
+          return (
+            <article class="card">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                <div>
+                  <span class={`badge ${isIsolated ? '' : 'badge-accent'}`}>
+                    {isIsolated ? 'ISOLATED REHEARSAL REPORT' : 'PRODUCTION WEEKLY REPORT'}
+                  </span>
+                  <span class="badge" style="margin-left: 0.4rem;">Status: {r.status || 'unknown'}</span>
+                </div>
+                <span class="mono muted" style="font-size: 0.8rem;">{r.at || '—'}</span>
+              </div>
+              <h3 style="margin-top: 0.5rem;">{item.title}</h3>
+              <p class="mono muted" style="font-size: 0.8rem; margin: 0.25rem 0;">
+                Run: {r.run || '—'} &middot; Package: {r.packageId || '—'} &middot; Week Start: {r.start || '—'}
+              </p>
+              <p class="mono" style="font-size: 0.82rem; margin: 0.4rem 0;">
+                New Stories: {r.newStories ?? 0} &middot; New Drafts: {r.newDrafts ?? 0} &middot; Media Generated: {r.mediaGenerated ?? 0} &middot; Errors: {Array.isArray(r.errors) ? r.errors.length : 0} &middot; Conflicts: {Array.isArray(r.conflicts) ? r.conflicts.length : 0}
+              </p>
+              {Array.isArray(r.actions) && r.actions.length > 0 && (
+                <ul class="muted" style="margin: 0.4rem 0 0; padding-left: 1.25rem; font-size: 0.85rem;">
+                  {r.actions.map((act: string) => <li>{act}</li>)}
+                </ul>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    )}
+  </section>
+
+  <!-- Isolated Rehearsal Sandbox Summary (never mixed into production calendar) -->
+  <section class="section">
+    <div class="card" style="border-style: dashed;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+        <h2 style="margin: 0;">Isolated Rehearsal Records (Synthetic — Excluded from Production)</h2>
+        <span class="badge">NEVER PUBLISHED</span>
+      </div>
+      <p class="muted" style="font-size: 0.86rem; margin: 0.4rem 0 0.75rem;">
+        Phase 4.1 rehearsal and smoke-test records remain strictly isolated from genuine production drafts and the production calendar.
+      </p>
+      <p class="mono" style="margin: 0; font-size: 0.86rem;">
+        Rehearsal Calendar Rows: <strong>{snapshot.rehearsal.calendar.length}</strong> &middot;
+        Rehearsal Website Mirrors: <strong>{snapshot.rehearsal.publications.length}</strong> &middot;
+        Rehearsal Media Rows: <strong>{snapshot.rehearsal.media.length}</strong>
+      </p>
+    </div>
+  </section>
+
+  <div class="grid grid-2" style="margin-top: 1.5rem;">
+    <section class="card">
+      <h2>Production Platform Reserve Coverage</h2>
+      <table class="studio-table">
+        <thead>
+          <tr><th>Platform</th><th>Total</th><th>Draft/Review</th><th>Scheduled</th><th>Published</th></tr>
+        </thead>
+        <tbody>
+          {Object.entries(byPlatform).map(([plat, counts]) => (
+            <tr>
+              <td>{plat}</td>
+              <td class="mono">{counts.total}</td>
+              <td class="mono">{counts.draft}</td>
+              <td class="mono">{counts.scheduled}</td>
+              <td class="mono">{counts.published}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Project Story Inventory ({snapshot.projects.length} Projects)</h2>
+      <table class="studio-table">
+        <thead><tr><th>Project</th><th>Stories</th></tr></thead>
+        <tbody>
+          {Object.entries(snapshot.metrics.projectStoryCounts)
+            .sort((a, b) => b[1] - a[1])
+            .map(([proj, count]) => (
+              <tr><td>{proj}</td><td class="mono">{count}</td></tr>
+            ))}
+        </tbody>
+      </table>
+    </section>
+  </div>
+</StudioLayout>
