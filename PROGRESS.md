@@ -15,3 +15,16 @@
   - Private Notion Attachment Proxy (`src/lib/studio/notion-media-proxy.ts`, `GET /api/studio/media/notion-file/[pageId]/`): Streams Notion `file`/`image` block attachments behind Studio auth, auto-refreshes expiring Notion S3 URLs within a 60s margin, and never leaks signed URLs to the browser.
   - Project-Wise Backlog (`/studio/backlog/`): Recent (14d) vs Historical filter, Unused Candidates (`147`) vs Active Reserve (`21`) filter, and project breakdown pills across all 13 projects.
   - Weekly Automation Reports (`/studio/reports/`): Live inventory and platform reserve coverage computed from Notion (`168` stories, `69` drafts, `21` publications, `9` media assets).
+
+
+### Completed Milestones (Public Site Redesign + Neon + Studio Orchestration Foundation)
+- **Public Site Redesign (Portfolio-Inspired, Frozen & Verified)**: Obsidian/lime theme, self-hosted Geist Variable font, 320px–1440px+ responsive layouts, bespoke SVG `ProjectArt`, 13 synced personal projects, tabbed **Code activity / Published updates** heatmap (`npm run sync:git`, 392 commits across 9 repos), Mermaid diagrams, tabbed project pages, modern `/roadmap/`, `/activity/`, redesigned `/about/` with 17-certificate viewer + `resume.pdf`, simplified `/privacy/`, sticky TOC, copy-code/copy-link/share/bookmarks, and weighted project search ranking.
+- **Neon Postgres Public Analytics & Feedback**: Dedicated `dailydeploy` schema (`neon/dailydeploy.sql`), opt-in GPC/DNT-respecting client (`view`, `active`, `engagement`, `click` with consent-reset timer), trailing-slash safe routes using `getRuntimeEnv()`, hourly + custom historical dates, milestone dates, previous-period deltas, 15s auto-refresh, formula-safe full CSV export, and private feedback inbox.
+- **Studio Multi-Platform Publishing Foundation**:
+  - `STUDIO_ARCHITECTURE.md` (source-of-truth matrix, Mermaid state machine, security & API feasibility)
+  - `neon/studio.sql` (settings, encrypted accounts, approval-bound jobs, receipts, metrics, audit log)
+  - `src/lib/studio/credentials.ts` (`AES-256-GCM` envelope encryption + masking)
+  - `src/lib/studio/adapters.ts` (6 automated dry-run safe adapters + 3 compliant manual queue destinations)
+  - `src/lib/studio/orchestrator.ts` (SHA-256 approval hash, lease guard, global pause switch, ambiguous reconciliation, exponential backoff)
+  - `src/pages/api/studio/orchestrator/capabilities.ts` (auth-gated capability readout)
+  - `tests/studio-orchestrator.test.mjs` (isolated synthetic tests)

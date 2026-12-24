@@ -1,18 +1,30 @@
 # HANDOVER.md — Next Steps & Deployment Requirements
 
-## Current State (Studio Phases A–E Complete)
-All planned phases of **Daily Deploy** (Public Portfolio + Integration Contract v1.0.0 Consumer + Private Local Preview + Daily Deploy Studio Phases A–E) are implemented and verified (`38/38` automated tests passing).
+## Current State
+- **Public Daily Deploy Website (Complete & Verified):** Portfolio-inspired obsidian/lime theme, self-hosted Geist Variable font, responsive 320px–1440px+ layouts, bespoke SVG project artwork (`ProjectArt`), 13 synced personal projects, tabbed **Code activity / Published updates** heatmap (`data/activity/git-commits.json`, 392 commits across 9 repos), Mermaid diagrams, tabbed project detail pages, modern `/roadmap/`, `/activity/`, redesigned `/about/` (Experience, Skills, Education, 17 Certifications with modal PDF viewer, Résumé PDF), plain-language `/privacy/`, opt-in **Neon Postgres** analytics (`dailydeploy` schema, hourly + custom historical dates + milestones + deltas + active pulse + engagement duration + click tracking), 6-tab lazy-loaded Visitor Dashboard, and private Feedback dialog.
+- **Daily Deploy Studio (Existing Phases A–E + New Multi-Platform Orchestration Foundation):**
+  - Architecture & field ownership spec: [STUDIO_ARCHITECTURE.md](STUDIO_ARCHITECTURE.md)
+  - Durable Neon Postgres migration: [neon/studio.sql](neon/studio.sql) (`studio_settings`, `platform_accounts`, `publication_jobs`, `publication_receipts`, `platform_metrics`, `studio_audit_log`)
+  - AES-256-GCM credential encryption: `src/lib/studio/credentials.ts`
+  - Replaceable platform adapters (6 automated dry-run safe + 3 manual queue for Instagram/Hashnode/Reddit): `src/lib/studio/adapters.ts`
+  - Approval-bound job orchestrator (atomic lease, global pause switch, ambiguous reconciliation, bounded retries/backoff, UTC storage / `Asia/Kolkata` display): `src/lib/studio/orchestrator.ts`
+  - Capabilities API (Studio-auth protected): `GET /api/studio/orchestrator/capabilities/`
+  - All production external publishing remains **disabled by default (`dryRun: true`)**.
 
 ## Local Usage
 Run `npm run dev:preview` and open:
 - Public site: `http://127.0.0.1:4321/`
-- Studio login: `http://127.0.0.1:4321/studio/login/` (sign in as Local Studio Admin)
-- Studio routes: `/studio/`, `/studio/review/`, `/studio/calendar/`, `/studio/assistant/`, `/studio/backlog/`, `/studio/stories/`, `/studio/publications/`, `/studio/media/`, `/studio/analytics/`, `/studio/sync/`, `/studio/settings/`
+- Studio login: `http://127.0.0.1:4321/studio/login/`
+- Refresh git commit counts: `npm run sync:git`
 
 ## Production Deployment Checklist (Requires Explicit Authorization)
-1. Configure Cloudflare Access on `/studio/*` and `/api/studio/*`.
-2. Set Cloudflare Worker secrets/vars:
+1. Run `neon/dailydeploy.sql` and `neon/studio.sql` as database owner in Neon Postgres; configure least-privilege `dailydeploy_app` password.
+2. Configure Cloudflare Access on `/studio/*` and `/api/studio/*`.
+3. Set server-side secrets:
+   - `DAILYDEPLOY_DATABASE_URL` (or `DATABASE_URL`)
+   - `STUDIO_CREDENTIAL_KEY` (32+ char master secret for AES-256-GCM)
    - `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `STUDIO_ADMIN_EMAIL`, `STUDIO_ALLOWED_HOSTS`
    - `NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID` (or `NOTION_PUBLICATIONS_DB_ID`), `ALLOWED_MEDIA_HOSTS`, `SITE_URL`
-3. Set GitHub Actions secrets/vars (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NOTION_TOKEN`, `NOTION_PUBLICATIONS_DB_ID`, `ENABLE_PRODUCTION_DEPLOY=true`).
-4. Never set `STUDIO_LOCAL_DEV=true` or `DAILY_DEPLOY_PREVIEW=true` in production.
+4. Keep `DAILYDEPLOY_ANALYTICS_ENABLED` / `DAILYDEPLOY_FEEDBACK_ENABLED` feature flags available for instant rollback.
+5. Never set `STUDIO_LOCAL_DEV=true` or `DAILY_DEPLOY_PREVIEW=true` in production.
+6. Do **not** activate live social media publishing workers without separate explicit authorization and verified OAuth/API credentials.
