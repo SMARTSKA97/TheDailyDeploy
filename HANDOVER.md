@@ -7,7 +7,9 @@
   - Durable Neon Postgres migration: [neon/studio.sql](neon/studio.sql) (`studio_settings`, `platform_accounts`, `publication_jobs`, `publication_receipts`, `platform_metrics`, `studio_audit_log`)
   - AES-256-GCM credential encryption: `src/lib/studio/credentials.ts`
   - Replaceable platform adapters (6 automated dry-run safe + 3 manual queue for Instagram/Hashnode/Reddit): `src/lib/studio/adapters.ts`
-  - Approval-bound job orchestrator (atomic lease, global pause switch, ambiguous reconciliation, bounded retries/backoff, UTC storage / `Asia/Kolkata` display): `src/lib/studio/orchestrator.ts`
+  - Manual content creation: `src/lib/studio/notion-creator.ts`, `POST /api/studio/content/create/`, `/studio/new/` (Draft, `Revision = 1`, `Public Approval = false`, `Synthetic = false`)
+  - Neon job repository (`FOR UPDATE SKIP LOCKED` atomic claim, transactional receipts, global pause): `src/lib/studio/job-repo.ts`
+  - Approval-bound job orchestrator (due-time & retry-time enforcement, ordered media hash binding, `'dry-run'` separated from `'published'`, atomic lease, global pause switch, ambiguous reconciliation, bounded retries/backoff, UTC storage / `Asia/Kolkata` display): `src/lib/studio/orchestrator.ts`
   - Capabilities API (Studio-auth protected): `GET /api/studio/orchestrator/capabilities/`
   - All production external publishing remains **disabled by default (`dryRun: true`)**.
 

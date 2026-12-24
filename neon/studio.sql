@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS dailydeploy.publication_jobs (
   media_manifest JSONB NOT NULL DEFAULT '[]'::jsonb,
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN (
     'draft', 'approved', 'scheduled', 'claimed', 'publishing',
-    'reconciling', 'published', 'failed', 'cancelled', 'manual-ready'
+    'reconciling', 'dry-run', 'published', 'failed', 'cancelled', 'manual-ready'
   )),
   attempts INTEGER NOT NULL DEFAULT 0,
   max_attempts INTEGER NOT NULL DEFAULT 3,

@@ -8,16 +8,23 @@ export type JobStatus =
   | 'claimed'
   | 'publishing'
   | 'reconciling'
+  | 'dry-run'
   | 'published'
   | 'failed'
   | 'cancelled'
   | 'manual-ready';
+
+export interface MediaBinding {
+  id: string;
+  sha256: string;
+}
 
 export interface PublicationJobRecord {
   id: string;
   idempotencyKey: string;
   notionPageId: string;
   destination: DestinationId;
+  destinationAccountId?: string | null;
   contentRevision: number;
   approvedRevision: number | null;
   approvalHash: string;
@@ -27,6 +34,7 @@ export interface PublicationJobRecord {
   scheduledAtUtc: string; // ISO UTC
   payload: PublishPayload;
   mediaIds: string[];
+  mediaBindings?: MediaBinding[];
   status: JobStatus;
   attempts: number;
   maxAttempts: number;
@@ -50,26 +58,33 @@ export interface PublicationReceiptRecord {
 }
 
 /**
- * Computes a deterministic SHA-256 hash binding approval to exact content, revision,
- * media set, destination, and UTC scheduled timestamp. Any material change invalidates approval.
+ * Computes a deterministic SHA-256 hash binding approval to the exact payload,
+ * destination, destination account, schedule, content revision, ordered media references,
+ * and media hashes. Any material change invalidates approval.
  */
 export function computeApprovalHash(input: {
   notionPageId: string;
   contentRevision: number;
   destination: DestinationId;
+  destinationAccountId?: string | null;
   scheduledAtUtc: string;
   title: string;
   markdown: string;
   mediaIds: string[];
+  mediaBindings?: MediaBinding[];
 }): string {
+  const orderedMedia = input.mediaBindings && input.mediaBindings.length > 0
+    ? input.mediaBindings.map((m) => `${m.id}:${m.sha256}`)
+    : input.mediaIds;
   const canonical = JSON.stringify({
     notionPageId: input.notionPageId,
     contentRevision: input.contentRevision,
     destination: input.destination,
+    destinationAccountId: input.destinationAccountId ?? null,
     scheduledAtUtc: new Date(input.scheduledAtUtc).toISOString(),
     title: input.title,
     contentHash: crypto.createHash('sha256').update(input.markdown, 'utf8').digest('hex'),
-    mediaIds: [...input.mediaIds].sort(),
+    orderedMedia,
   });
   return crypto.createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
@@ -91,28 +106,51 @@ export function computeRetryBackoffMs(attempt: number, baseMs = 60_000): number 
 
 /**
  * Hard pre-flight safety check before any job may be claimed or published.
- * Never allows drafts, synthetic records, unapproved records, or mismatched revisions.
+ * Never allows drafts, synthetic records, unapproved records, mismatched revisions,
+ * tampered payloads, future jobs, or jobs still in retry backoff.
  */
-export function evaluateJobSafety(job: PublicationJobRecord): { ok: boolean; reason?: string } {
+export function evaluateJobSafety(
+  job: PublicationJobRecord,
+  now: Date = new Date()
+): { ok: boolean; reason?: string; deferred?: boolean } {
   if (job.synthetic) return { ok: false, reason: 'Synthetic records can never be published' };
   if (job.approvedRevision === null || job.approvedRevision !== job.contentRevision) {
     return { ok: false, reason: 'Approval does not match exact content revision' };
   }
   if (!job.approvedBy) return { ok: false, reason: 'Explicit human approval is required' };
+  if (job.status !== 'scheduled' && job.status !== 'claimed') {
+    return { ok: false, reason: `Job status "${job.status}" is not eligible for execution` };
+  }
+
+  // Due-time enforcement
+  const dueMs = Date.parse(job.scheduledAtUtc);
+  if (Number.isNaN(dueMs)) return { ok: false, reason: 'Invalid scheduledAtUtc timestamp' };
+  if (dueMs > now.getTime()) {
+    return { ok: false, deferred: true, reason: `Job is not due until ${job.scheduledAtUtc}` };
+  }
+
+  // Retry-time enforcement
+  if (job.nextRetryAtUtc) {
+    const retryMs = Date.parse(job.nextRetryAtUtc);
+    if (Number.isNaN(retryMs)) return { ok: false, reason: 'Invalid nextRetryAtUtc timestamp' };
+    if (retryMs > now.getTime()) {
+      return { ok: false, deferred: true, reason: `Job retry backoff active until ${job.nextRetryAtUtc}` };
+    }
+  }
+
   const expectedHash = computeApprovalHash({
     notionPageId: job.notionPageId,
     contentRevision: job.contentRevision,
     destination: job.destination,
+    destinationAccountId: job.destinationAccountId ?? null,
     scheduledAtUtc: job.scheduledAtUtc,
     title: job.payload.title,
     markdown: job.payload.markdown,
     mediaIds: job.mediaIds,
+    mediaBindings: job.mediaBindings,
   });
   if (expectedHash !== job.approvalHash) {
     return { ok: false, reason: 'Material edit detected: approval hash mismatch' };
-  }
-  if (job.status !== 'scheduled' && job.status !== 'claimed') {
-    return { ok: false, reason: `Job status "${job.status}" is not eligible for execution` };
   }
   return { ok: true };
 }
@@ -120,7 +158,9 @@ export function evaluateJobSafety(job: PublicationJobRecord): { ok: boolean; rea
 /**
  * Executes a single claimed job via its platform adapter with:
  * - Global pause switch enforcement
- * - Approval/revision/synthetic safety gate
+ * - Active lease protection
+ * - Due-time, retry-time, approval-hash, revision, and synthetic safety gates
+ * - Strict separation between dry-run executions (`status: 'dry-run'`) and real publications (`status: 'published'`)
  * - Ambiguous-result reconciliation (never blindly retries unknown writes)
  * - Bounded retries with exponential backoff
  */
@@ -155,8 +195,11 @@ export async function executePublicationJob(
     return { job, skipped: `Job actively leased by ${job.leaseOwner}` };
   }
 
-  const safety = evaluateJobSafety(job);
+  const safety = evaluateJobSafety(job, now);
   if (!safety.ok) {
+    if (safety.deferred) {
+      return { job, skipped: safety.reason };
+    }
     return {
       job: {
         ...job,
@@ -193,7 +236,7 @@ export async function executePublicationJob(
     idempotencyKey: claimedJob.idempotencyKey,
   });
 
-  if (result.outcome === 'published' || result.outcome === 'dry-run') {
+  if (result.outcome === 'dry-run') {
     const receipt: PublicationReceiptRecord = {
       id: crypto.randomUUID(),
       jobId: claimedJob.id,
@@ -202,8 +245,35 @@ export async function executePublicationJob(
       externalUrl: result.externalUrl ?? null,
       contentRevision: claimedJob.contentRevision,
       approvalHash: claimedJob.approvalHash,
-      dryRun: claimedJob.dryRun,
-      outcome: result.outcome === 'dry-run' ? 'dry-run' : 'published',
+      dryRun: true,
+      outcome: 'dry-run',
+      publishedAtUtc: nowIso,
+    };
+    return {
+      job: {
+        ...claimedJob,
+        // Dry runs NEVER masquerade as real published records.
+        status: 'dry-run',
+        lastError: null,
+        nextRetryAtUtc: null,
+        leaseOwner: null,
+        leaseExpiresAtUtc: null,
+      },
+      receipt,
+    };
+  }
+
+  if (result.outcome === 'published') {
+    const receipt: PublicationReceiptRecord = {
+      id: crypto.randomUUID(),
+      jobId: claimedJob.id,
+      destination: claimedJob.destination,
+      externalPostId: result.externalPostId ?? null,
+      externalUrl: result.externalUrl ?? null,
+      contentRevision: claimedJob.contentRevision,
+      approvalHash: claimedJob.approvalHash,
+      dryRun: false,
+      outcome: 'published',
       publishedAtUtc: nowIso,
     };
     return {
@@ -220,7 +290,6 @@ export async function executePublicationJob(
   }
 
   if (result.outcome === 'ambiguous') {
-    // Attempt safe reconciliation instead of blind retry to prevent duplicate posts.
     const rec = await adapter.reconcile(claimedJob.idempotencyKey);
     if (rec.state === 'found') {
       const receipt: PublicationReceiptRecord = {
@@ -231,7 +300,7 @@ export async function executePublicationJob(
         externalUrl: rec.externalUrl ?? null,
         contentRevision: claimedJob.contentRevision,
         approvalHash: claimedJob.approvalHash,
-        dryRun: claimedJob.dryRun,
+        dryRun: false,
         outcome: 'reconciled',
         publishedAtUtc: nowIso,
       };

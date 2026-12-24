@@ -80,3 +80,10 @@ All external adapters default to **`dryRun: true`** and require explicit operato
 - **Credential Storage:** `encrypted_credentials` stores `AES-256-GCM` ciphertext encrypted with a server-side master key (`STUDIO_CREDENTIAL_KEY`) and versioned `key_version` for rotation. Never logged or returned to client APIs.
 - **Media Clearance:** Magic-byte validation, SVG sanitization, SHA-256 integrity, and explicit clearance gate prevent private/unapproved assets from entering public builds.
 - **AI Editorial Export:** `editorial-export.ts` streams actual authorized media binaries with `MEDIA_MANIFEST.json`, redacts signed URLs, and reports missing assets explicitly.
+
+---
+
+## 5. Mermaid Diagram Handling by Destination
+Implemented in `src/lib/studio/mermaid-pipeline.ts`:
+- **Native rendering (`daily-deploy`, `portfolio`):** Preserves fenced ```` ```mermaid ```` blocks so the site renders crisp, theme-aware vector diagrams automatically.
+- **Image conversion (`linkedin`, `facebook`, `x`, `devto`, `hashnode`, `instagram`, `reddit`):** Every Mermaid block is extracted by deterministic `SHA-256` hash (`mermaid-<hash12>.png`) and replaced with a stored image asset reference (`![alt](assetUrl)`). Missing rendered images are surfaced explicitly so raw Mermaid code is never accidentally posted to non-Mermaid platforms.

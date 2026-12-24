@@ -1,0 +1,129 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { authenticateStudioRequest } from '../../lib/studio/auth';
+import { getRuntimeEnv } from '../../lib/studio/env';
+
+export const prerender = false;
+
+const env = await getRuntimeEnv();
+const session = await authenticateStudioRequest(Astro.request, env);
+if (!session.authenticated) {
+  return Astro.redirect('/studio/login/');
+}
+---
+<StudioLayout title="Create Content" session={session}>
+  <div style="max-width: 820px;">
+    <p class="mono muted" style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 6px;">
+      Manual Authoring
+    </p>
+    <h1 style="margin: 0 0 10px;">Create New Content</h1>
+    <p class="muted" style="margin: 0 0 24px;">
+      Creates a new <strong>Draft</strong> in Notion with <code>Revision = 1</code>, <code>Public Approval = false</code>, and <code>Synthetic = false</code>.
+    </p>
+
+    <form id="create-content-form" class="card" style="display: grid; gap: 16px; padding: 24px;">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
+        <label style="display: grid; gap: 6px;">
+          <span class="mono" style="font-size: 0.82rem;">Content Type</span>
+          <select name="kind" class="search-input" required>
+            <option value="article">Article</option>
+            <option value="journal">Development Journal</option>
+            <option value="story">Engineering Story</option>
+            <option value="tutorial">Tutorial</option>
+            <option value="release-note">Release Notes</option>
+            <option value="social-post">Standalone Social Post</option>
+          </select>
+        </label>
+
+        <label style="display: grid; gap: 6px;">
+          <span class="mono" style="font-size: 0.82rem;">Platform (for social posts)</span>
+          <select name="platform" class="search-input">
+            <option value="">Not applicable</option>
+            <option value="LinkedIn">LinkedIn</option>
+            <option value="X">X</option>
+            <option value="Facebook">Facebook</option>
+            <option value="DEV Community">DEV Community</option>
+          </select>
+        </label>
+      </div>
+
+      <label style="display: grid; gap: 6px;">
+        <span class="mono" style="font-size: 0.82rem;">Title</span>
+        <input name="title" type="text" class="search-input" required placeholder="e.g., How we redesigned Daily Deploy search" />
+      </label>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
+        <label style="display: grid; gap: 6px;">
+          <span class="mono" style="font-size: 0.82rem;">Slug (auto-generated if blank)</span>
+          <input name="slug" type="text" class="search-input" placeholder="redesigned-daily-deploy-search" />
+        </label>
+        <label style="display: grid; gap: 6px;">
+          <span class="mono" style="font-size: 0.82rem;">Target Schedule (Asia/Kolkata, optional)</span>
+          <input name="dueAt" type="datetime-local" class="search-input" />
+        </label>
+      </div>
+
+      <label style="display: grid; gap: 6px;">
+        <span class="mono" style="font-size: 0.82rem;">Markdown Body</span>
+        <textarea
+          name="markdown"
+          rows="12"
+          required
+          class="search-input"
+          style="font-family: var(--font-mono); font-size: 0.88rem;"
+          placeholder="## Problem&#10;&#10;## Approach&#10;&#10;## Outcome"
+        ></textarea>
+      </label>
+
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <button type="submit" class="btn btn-primary" id="create-submit">Create Draft in Notion</button>
+        <a href="/studio/" class="btn">Cancel</a>
+        <span id="create-status" role="status" class="mono muted" style="font-size: 0.84rem;"></span>
+      </div>
+    </form>
+  </div>
+
+  <script is:inline define:vars={{ csrfToken: session.csrfToken || '' }}>
+    (function () {
+      var form = document.getElementById('create-content-form');
+      var statusEl = document.getElementById('create-status');
+      var btn = document.getElementById('create-submit');
+      if (!form) return;
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (btn) btn.disabled = true;
+        if (statusEl) statusEl.textContent = 'Creating draft in Notion…';
+        var fd = new FormData(form);
+        fetch('/api/studio/content/create/', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Studio-CSRF': csrfToken,
+          },
+          body: JSON.stringify({
+            kind: String(fd.get('kind') || 'article'),
+            platform: String(fd.get('platform') || '') || null,
+            title: String(fd.get('title') || ''),
+            slug: String(fd.get('slug') || '') || undefined,
+            dueAt: String(fd.get('dueAt') || '') || null,
+            markdown: String(fd.get('markdown') || ''),
+          }),
+        })
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+          .then(function (res) {
+            if (!res.ok || !res.data.ok) throw new Error(res.data.error || 'Failed to create draft');
+            if (statusEl) statusEl.textContent = 'Created! Redirecting to editor…';
+            if (res.data.pageId) {
+              location.href = '/studio/editor/' + encodeURIComponent(res.data.pageId) + '/';
+            }
+          })
+          .catch(function (err) {
+            if (statusEl) statusEl.textContent = 'Error: ' + (err && err.message ? err.message : 'Unable to create draft');
+          })
+          .finally(function () {
+            if (btn) btn.disabled = false;
+          });
+      });
+    })();
+  </script>
+</StudioLayout>
