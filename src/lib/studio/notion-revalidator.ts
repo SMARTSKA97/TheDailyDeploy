@@ -1,22 +1,32 @@
 import { resolveNotionCredentials } from '../publishing/notion-credentials.mjs';
-import type { PublicationJobRecord } from './orchestrator.ts';
+import { computeApprovalHash, type PublicationJobRecord } from './orchestrator.ts';
 import type { AuthoritativeRevalidation } from './scheduled-worker.ts';
 
 const NOTION_API_BASE = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2022-06-28';
 
 function getText(props: Record<string, any>, key: string): string {
-  return (props?.[key]?.rich_text || []).map((t: any) => t.plain_text || '').join('').trim();
+  return (props?.[key]?.rich_text || []).map((t: any) => t.plain_text || '').join('');
 }
 
 function getTitle(props: Record<string, any>): string {
   return (props?.['Name']?.title || []).map((t: any) => t.plain_text || '').join('').trim();
 }
 
+function getRelIds(props: Record<string, any>, key: string): string[] {
+  return (props?.[key]?.relation || []).map((r: any) => String(r?.id || '')).filter(Boolean);
+}
+
 /**
  * Revalidates a queued publication job against the authoritative Notion page
- * immediately before external publication. Rejects synthetic records, revoked
- * approvals, drifted revisions, or ineligible workflow statuses.
+ * immediately before external publication. Verifies:
+ * - Page exists and is not archived
+ * - Synthetic === false, Public Approval === true
+ * - Revision === Approved Revision === job.contentRevision
+ * - Eligible workflow status
+ * - Exact Title, Markdown, Slug (website), Canonical (social), Due timestamp (UTC)
+ * - Exact ordered Media relation IDs
+ * - Full SHA-256 approval hash parity when mediaBindings match
  */
 export async function revalidateJobAgainstNotion(
   job: PublicationJobRecord,
@@ -57,13 +67,10 @@ export async function revalidateJobAgainstNotion(
   }
 
   const props = page.properties || {};
-  const synthetic = Boolean(props['Synthetic']?.checkbox);
-  if (synthetic) {
+  if (Boolean(props['Synthetic']?.checkbox)) {
     return { ok: false, reason: 'Authoritative Notion record is marked Synthetic' };
   }
-
-  const publicApproval = Boolean(props['Public Approval']?.checkbox);
-  if (!publicApproval) {
+  if (!Boolean(props['Public Approval']?.checkbox)) {
     return { ok: false, reason: 'Authoritative Notion record no longer has Public Approval' };
   }
 
@@ -86,24 +93,82 @@ export async function revalidateJobAgainstNotion(
 
   const status = props['Status']?.select?.name ?? null;
   const isWebsite = job.destination === 'daily-deploy' || job.destination === 'portfolio';
-  if (isWebsite) {
-    if (status !== 'Available to Deploy') {
-      return {
-        ok: false,
-        reason: `Website status must be "Available to Deploy" (found "${status ?? 'null'}")`,
-      };
-    }
-    const title = getTitle(props);
-    const slug = getText(props, 'Slug');
-    const markdown = getText(props, 'Markdown');
-    if (!title || !slug || !markdown) {
-      return { ok: false, reason: 'Notion publication is missing required title, slug, or markdown' };
-    }
-  } else if (status !== 'Scheduled' && status !== 'Approved') {
+  if (isWebsite && status !== 'Available to Deploy') {
+    return {
+      ok: false,
+      reason: `Website status must be "Available to Deploy" (found "${status ?? 'null'}")`,
+    };
+  }
+  if (!isWebsite && status !== 'Scheduled' && status !== 'Approved') {
     return {
       ok: false,
       reason: `Social status must be "Scheduled" or "Approved" (found "${status ?? 'null'}")`,
     };
+  }
+
+  // Exact content & metadata parity checks (catches direct Notion edits made without bumping Revision)
+  const title = getTitle(props);
+  const markdown = getText(props, 'Markdown');
+  if (!title || !markdown.trim()) {
+    return { ok: false, reason: 'Authoritative Notion record is missing required title or markdown' };
+  }
+  if (title !== job.payload.title) {
+    return { ok: false, reason: 'Title changed in Notion since approval' };
+  }
+  if (markdown !== job.payload.markdown) {
+    return { ok: false, reason: 'Markdown body changed in Notion since approval' };
+  }
+
+  if (isWebsite) {
+    const slug = getText(props, 'Slug').trim();
+    if (!slug) {
+      return { ok: false, reason: 'Notion publication is missing required slug' };
+    }
+    if ((job.payload.slug || '').trim() !== slug) {
+      return { ok: false, reason: `Slug changed in Notion since approval ("${slug}")` };
+    }
+  } else {
+    const canonical = (props['Canonical']?.url ?? null) as string | null;
+    if ((job.payload.canonicalUrl ?? null) !== canonical) {
+      return { ok: false, reason: 'Canonical URL changed in Notion since approval' };
+    }
+  }
+
+  // Scheduled timestamp parity (when Due is present on the authoritative page)
+  const dueStart = props['Due']?.date?.start as string | undefined;
+  if (dueStart) {
+    const notionDueMs = Date.parse(dueStart);
+    const jobDueMs = Date.parse(job.scheduledAtUtc);
+    if (Number.isNaN(notionDueMs) || notionDueMs !== jobDueMs) {
+      return { ok: false, reason: 'Scheduled Due timestamp changed in Notion since approval' };
+    }
+  }
+
+  // Ordered Media relation parity (when job declares mediaIds)
+  if (Array.isArray(props['Media']?.relation) || job.mediaIds.length > 0) {
+    const notionMediaIds = getRelIds(props, 'Media');
+    const sameOrder =
+      notionMediaIds.length === job.mediaIds.length &&
+      notionMediaIds.every((id, idx) => id === job.mediaIds[idx]);
+    if (!sameOrder) {
+      return { ok: false, reason: 'Media attachments or ordering changed in Notion since approval' };
+    }
+  }
+
+  // Full approval hash parity against authoritative Notion fields
+  const expectedHash = computeApprovalHash({
+    notionPageId: job.notionPageId,
+    contentRevision: revision,
+    destination: job.destination,
+    destinationAccountId: job.destinationAccountId ?? null,
+    scheduledAtUtc: job.scheduledAtUtc,
+    title,
+    markdown,
+    mediaIds: job.mediaIds,
+    mediaBindings: job.mediaBindings,
+  });
+  if (expectedHash !== job.approvalHash) {
+    return { ok: false, reason: 'Authoritative approval hash mismatch against job snapshot' };
   }
 
   return { ok: true };

@@ -220,6 +220,83 @@ export async function claimDueJobs(
 }
 
 /**
+ * Atomically transitions a claimed job into `publishing` BEFORE any external HTTP call.
+ * If this returns false, the worker no longer owns the lease and MUST NOT execute the adapter.
+ */
+export async function markJobPublishing(
+  db: NeonDbClient,
+  jobId: string,
+  workerId: string,
+  leaseSeconds = 120
+): Promise<boolean> {
+  const res = await db.query<{ id: string }>(
+    `WITH updated AS (
+       UPDATE dailydeploy.publication_jobs
+       SET status = 'publishing',
+           lease_expires_at = now() + ($3 || ' seconds')::interval,
+           updated_at = now()
+       WHERE id = $1
+         AND status = 'claimed'
+         AND lease_owner = $2
+       RETURNING id
+     ),
+     audited AS (
+       INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id)
+       SELECT $2, 'job_publishing_started', 'publication_job', id::text FROM updated
+     )
+     SELECT id FROM updated`,
+    [jobId, workerId, String(leaseSeconds)]
+  );
+  return res.rowCount > 0 || res.rows.length > 0;
+}
+
+/**
+ * Atomically records a verified deployment: transitions a `dispatched`, `deploying`,
+ * or `verifying` job to `published`, writes `verified_url`, inserts an immutable
+ * `verified` receipt, and logs an audit entry in one Postgres CTE statement.
+ */
+export async function recordVerifiedWebsitePublication(
+  db: NeonDbClient,
+  job: { id: string; destination: DestinationId; contentRevision: number; approvalHash: string },
+  verifiedUrl: string,
+  receiptId: string,
+  actor: string,
+  verifiedAtUtc = new Date().toISOString()
+): Promise<boolean> {
+  const res = await db.query<{ id: string }>(
+    `WITH updated AS (
+       UPDATE dailydeploy.publication_jobs
+       SET status = 'published',
+           verified_url = $2,
+           lease_owner = NULL,
+           lease_expires_at = NULL,
+           last_error = NULL,
+           updated_at = now()
+       WHERE id = $1
+         AND status IN ('dispatched', 'deploying', 'verifying')
+       RETURNING id
+     ),
+     inserted_receipt AS (
+       INSERT INTO dailydeploy.publication_receipts
+       (id, job_id, destination, external_post_id, external_url, content_revision, approval_hash, dry_run, outcome, published_at_utc)
+       SELECT $3, $1, $4, $2, $2, $5, $6, false, 'verified', $7
+       FROM updated
+       ON CONFLICT (job_id) DO NOTHING
+       RETURNING id
+     ),
+     audited AS (
+       INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id, details)
+       SELECT $8, 'job_verified_published', 'publication_job', id::text,
+              jsonb_build_object('verifiedUrl', $2, 'contentRevision', $5)
+       FROM updated
+     )
+     SELECT id FROM updated`,
+    [job.id, verifiedUrl, receiptId, job.destination, job.contentRevision, job.approvalHash, verifiedAtUtc, actor]
+  );
+  return res.rowCount > 0 || res.rows.length > 0;
+}
+
+/**
  * Moves jobs whose worker crashed mid-`publishing` (expired lease) into `reconciling`
  * so an operator or reconciler verifies external state instead of blindly republishing.
  */
@@ -408,6 +485,40 @@ export async function cancelJob(
      audited AS (
        INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id)
        SELECT $2, 'job_cancelled', 'publication_job', id::text FROM updated
+     )
+     SELECT id FROM updated`,
+    [jobId, actor]
+  );
+  return res.rowCount > 0 || res.rows.length > 0;
+}
+
+/**
+ * Re-queues a failed non-synthetic job whose approved revision still matches its content revision.
+ */
+export async function retryFailedJob(
+  db: NeonDbClient,
+  jobId: string,
+  actor: string
+): Promise<boolean> {
+  const res = await db.query<{ id: string }>(
+    `WITH updated AS (
+       UPDATE dailydeploy.publication_jobs
+       SET status = 'scheduled',
+           next_retry_at = now(),
+           lease_owner = NULL,
+           lease_expires_at = NULL,
+           last_error = NULL,
+           updated_at = now()
+       WHERE id = $1
+         AND status = 'failed'
+         AND synthetic = false
+         AND approved_revision IS NOT NULL
+         AND approved_revision = content_revision
+       RETURNING id
+     ),
+     audited AS (
+       INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id)
+       SELECT $2, 'job_retried', 'publication_job', id::text FROM updated
      )
      SELECT id FROM updated`,
     [jobId, actor]

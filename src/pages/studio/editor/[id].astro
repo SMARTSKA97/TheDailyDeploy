@@ -156,6 +156,30 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
         <summary class="mono" style="cursor: pointer;">Compare with Original Loaded Draft</summary>
         <pre style="white-space: pre-wrap; margin-top: 0.75rem; font-size: 0.85rem;">{record.markdown || '(empty)'}</pre>
       </details>
+
+      {(kindParam === 'publication' || kindParam === 'calendar') && (
+        <div class="card" style="display: grid; gap: 0.75rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+            <strong class="mono" style="font-size: 0.9rem;">Schedule Durable Publication Job</strong>
+            <a href="/studio/publishing/" class="mono muted" style="font-size: 0.8rem;">Open Publishing Centre &rarr;</a>
+          </div>
+          <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
+            <select id="enq-destination" class="search-input">
+              <option value="daily-deploy" selected={kindParam === 'publication'}>Daily Deploy Website</option>
+              <option value="linkedin" selected={record.platform === 'LinkedIn'}>LinkedIn</option>
+              <option value="x" selected={record.platform === 'X'}>X</option>
+              <option value="facebook" selected={record.platform === 'Facebook'}>Facebook</option>
+              <option value="devto" selected={record.platform === 'DEV Community'}>DEV Community</option>
+            </select>
+            <input id="enq-due" type="datetime-local" class="search-input" value={dueInputVal} />
+            <label class="mono muted" style="display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem;">
+              <input id="enq-dry-run" type="checkbox" checked /> Dry Run Only
+            </label>
+            <button type="button" id="enq-submit-btn" class="btn btn-primary">Queue Job</button>
+          </div>
+          <div id="enq-status" class="mono muted" role="status" style="font-size: 0.82rem;"></div>
+        </div>
+      )}
     </form>
   )}
 
@@ -187,6 +211,8 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
         var dirty = false;
         var expectedLastEdited = initialLastEdited;
         var expectedRevision = initialRevision;
+        var attachedMediaIds = [];
+        var attachedMediaBindings = [];
 
         function updateMetrics() {
           if (!mdEl || !metricsEl) return;
@@ -229,6 +255,7 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
             dueAt: dueEl ? (dueEl.value || null) : undefined,
             status: statusEl ? statusEl.value : undefined,
             notes: notesEl ? notesEl.value : undefined,
+            mediaIds: attachedMediaIds.length > 0 ? attachedMediaIds : undefined,
           };
 
           var res = await fetch('/api/studio/pages/update/', {
@@ -308,6 +335,10 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
                 if (saveStatus) saveStatus.textContent = 'Unsaved changes';
                 updateMetrics();
               }
+              if (data.notionMediaPageId) {
+                attachedMediaIds.push(data.notionMediaPageId);
+                attachedMediaBindings.push({ id: data.notionMediaPageId, sha256: data.sha256 });
+              }
               if (mediaList) {
                 var chip = document.createElement('div');
                 chip.className = 'mono';
@@ -330,6 +361,56 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
               if (uploadStatus) uploadStatus.textContent = 'Error: ' + (err && err.message ? err.message : 'Upload failed');
             } finally {
               uploadBtn.disabled = false;
+            }
+          });
+        }
+
+        var enqBtn = document.getElementById('enq-submit-btn');
+        var enqDest = document.getElementById('enq-destination');
+        var enqDue = document.getElementById('enq-due');
+        var enqDryRun = document.getElementById('enq-dry-run');
+        var enqStatus = document.getElementById('enq-status');
+
+        if (enqBtn && enqDest && enqDue) {
+          enqBtn.addEventListener('click', async function () {
+            if (!enqDue.value) {
+              if (enqStatus) enqStatus.textContent = 'Choose a scheduled date/time (Asia/Kolkata) first.';
+              return;
+            }
+            if (typeof expectedRevision !== 'number' || expectedRevision < 1) {
+              if (enqStatus) enqStatus.textContent = 'Save the record first so it has a valid Revision.';
+              return;
+            }
+            enqBtn.disabled = true;
+            if (enqStatus) enqStatus.textContent = 'Queueing publication job…';
+            try {
+              var dest = enqDest.value;
+              var res = await fetch('/api/studio/jobs/enqueue/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+                body: JSON.stringify({
+                  notionPageId: pageId,
+                  contentKind: dest === 'daily-deploy' ? 'article' : 'social-post',
+                  destination: dest,
+                  contentRevision: expectedRevision,
+                  approvedRevision: expectedRevision,
+                  scheduledAt: enqDue.value,
+                  title: titleEl ? titleEl.value : '',
+                  slug: slugEl ? slugEl.value : undefined,
+                  markdown: mdEl ? mdEl.value : '',
+                  mediaBindings: attachedMediaBindings,
+                  dryRun: enqDryRun ? enqDryRun.checked : true,
+                }),
+              });
+              var d = await res.json();
+              if (!res.ok || !d.ok) throw new Error(d.error || 'Enqueue failed');
+              if (enqStatus) {
+                enqStatus.textContent = (d.created ? 'Queued job ' : 'Already queued ') + (d.job && d.job.id ? d.job.id : '');
+              }
+            } catch (err) {
+              if (enqStatus) enqStatus.textContent = 'Error: ' + (err && err.message ? err.message : err);
+            } finally {
+              enqBtn.disabled = false;
             }
           });
         }

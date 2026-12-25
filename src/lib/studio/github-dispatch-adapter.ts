@@ -86,14 +86,14 @@ export function createGitHubDispatchWebsiteAdapter(config: GitHubDispatchConfig 
 
         if (res.status === 204 || res.status === 200) {
           return {
-            outcome: 'published',
+            outcome: 'dispatched',
             externalPostId: `gha-${workflowFile}-${opts.idempotencyKey.slice(0, 12)}`,
             summary: {
               repo: config.repo,
               workflowFile,
               ref,
               dispatched: true,
-              note: 'Workflow dispatched; confirm live URL and Notion Published status after deployment completes.',
+              note: 'Workflow accepted by GitHub Actions; job stays in dispatched until live URL verification issues a verified receipt.',
             },
           };
         }

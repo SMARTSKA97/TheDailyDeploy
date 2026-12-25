@@ -8,7 +8,10 @@
   - AES-256-GCM credential encryption: `src/lib/studio/credentials.ts`
   - Replaceable platform adapters (6 automated dry-run safe + 3 manual queue for Instagram/Hashnode/Reddit): `src/lib/studio/adapters.ts`
   - Manual content creation: `src/lib/studio/notion-creator.ts`, `POST /api/studio/content/create/`, `/studio/new/` (UUID `Stable ID`, database-specific payloads per `contract/databases.json`, no fallback routing, `NOTION_PARENT_PAGE_ID` discovery, companion `Content Calendar` `Entry` linking, idempotency lookup, read-back verification, `?kind=` editor redirects)
-  - Versioned SQL migration: [neon/migrations/002_studio_job_hardening.sql](neon/migrations/002_studio_job_hardening.sql) (adds `destination_account_id`, `'social-post'`, `'dry-run'`, `schema_migrations`, and lease recovery index)
+  - Versioned SQL migrations: [neon/migrations/002_studio_job_hardening.sql](neon/migrations/002_studio_job_hardening.sql) & [neon/migrations/003_publishing_lifecycle.sql](neon/migrations/003_publishing_lifecycle.sql) (adds `dispatched`/`deploying`/`verifying`, `workflow_run_id`, `external_ref`, `verified_url`, and lease index)
+  - Studio Publishing Centre: `/studio/publishing/` + `/api/studio/jobs/{list,enqueue,cancel,run-cycle,pause,verify}`
+  - Pre-call publishing lock (`markJobPublishing`), verified receipt persistence (`recordVerifiedWebsitePublication`), and `outcome: 'dispatched'` in `github-dispatch-adapter.ts`
+  - Full-payload Notion approval revalidator (`src/lib/studio/notion-revalidator.ts`) checking `Title`, `Markdown`, `Slug`/`Canonical`, `Due`, ordered `Media`, and SHA-256 `approvalHash`
   - Neon job repository (`FOR UPDATE SKIP LOCKED` atomic claim + expired `claimed` lease recovery, separate `reconcileInterruptedPublishingJobs`, single-CTE atomic `persistJobOutcome` with lease ownership enforcement, `createPublicationJob`, `rescheduleJob`, `cancelJob`, full `destinationAccountId` and ordered `mediaBindings` round-tripping): `src/lib/studio/job-repo.ts`
   - Scheduled worker orchestrator (with authoritative Notion revalidation hook, no AI dependency): `src/lib/studio/scheduled-worker.ts`
   - Consolidated ZIP exporter: `src/lib/studio/zip.ts` re-exports canonical DEFLATE `src/lib/studio/zip-writer.ts`

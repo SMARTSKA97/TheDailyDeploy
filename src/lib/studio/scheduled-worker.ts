@@ -3,6 +3,7 @@ import { getPlatformAdapter, type DestinationId, type PlatformAdapter } from './
 import {
   claimDueJobs,
   isGlobalPauseEnabled,
+  markJobPublishing,
   persistJobOutcome,
   reconcileInterruptedPublishingJobs,
 } from './job-repo.ts';
@@ -17,6 +18,7 @@ export interface WorkerCycleResult {
   paused: boolean;
   reconciledCount: number;
   claimedCount: number;
+  dispatchedCount: number;
   publishedCount: number;
   dryRunCount: number;
   failedCount: number;
@@ -49,6 +51,7 @@ export async function runScheduledPublishingCycle(
     paused: false,
     reconciledCount: 0,
     claimedCount: 0,
+    dispatchedCount: 0,
     publishedCount: 0,
     dryRunCount: 0,
     failedCount: 0,
@@ -107,6 +110,19 @@ export async function runScheduledPublishingCycle(
       }
     }
 
+    // Persist `publishing` state BEFORE making any external call so a crash after dispatch
+    // is caught by `reconcileInterruptedPublishingJobs()` instead of being blindly retried.
+    const locked = await markJobPublishing(
+      db,
+      job.id,
+      options.workerId,
+      options.leaseSeconds ?? 120
+    );
+    if (!locked) {
+      result.leaseConflictCount++;
+      continue;
+    }
+
     const adapter = resolveAdapter(job.destination);
     const exec = await executePublicationJob(job, adapter, {
       globalPause: false,
@@ -126,7 +142,8 @@ export async function runScheduledPublishingCycle(
       continue;
     }
 
-    if (exec.job.status === 'published') result.publishedCount++;
+    if (exec.job.status === 'dispatched') result.dispatchedCount++;
+    else if (exec.job.status === 'published') result.publishedCount++;
     else if (exec.job.status === 'dry-run') result.dryRunCount++;
     else if (exec.job.status === 'failed') {
       result.failedCount++;

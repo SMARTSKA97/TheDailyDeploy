@@ -21,9 +21,10 @@ export interface PublishPayload {
 }
 
 export interface AdapterPublishResult {
-  outcome: 'published' | 'dry-run' | 'ambiguous' | 'transient-error' | 'permanent-error';
+  outcome: 'published' | 'dispatched' | 'dry-run' | 'ambiguous' | 'transient-error' | 'permanent-error';
   externalPostId?: string;
   externalUrl?: string;
+  workflowRunId?: string;
   summary?: Record<string, unknown>;
   error?: string;
 }

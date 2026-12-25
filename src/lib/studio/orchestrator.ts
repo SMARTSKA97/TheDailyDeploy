@@ -7,6 +7,9 @@ export type JobStatus =
   | 'scheduled'
   | 'claimed'
   | 'publishing'
+  | 'dispatched'
+  | 'deploying'
+  | 'verifying'
   | 'reconciling'
   | 'dry-run'
   | 'published'
@@ -260,6 +263,21 @@ export async function executePublicationJob(
         leaseExpiresAtUtc: null,
       },
       receipt,
+    };
+  }
+
+  if (result.outcome === 'dispatched') {
+    // Workflow/dispatch acceptance is NOT publication. No 'published' receipt is issued here;
+    // the job waits in 'dispatched' until live deployment verification succeeds.
+    return {
+      job: {
+        ...claimedJob,
+        status: 'dispatched',
+        lastError: null,
+        nextRetryAtUtc: null,
+        leaseOwner: null,
+        leaseExpiresAtUtc: null,
+      },
     };
   }
 

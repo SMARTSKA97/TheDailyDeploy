@@ -12,7 +12,9 @@ import { createGitHubDispatchWebsiteAdapter } from '../src/lib/studio/github-dis
 import {
   claimDueJobs,
   createPublicationJob,
+  markJobPublishing,
   persistJobOutcome,
+  recordVerifiedWebsitePublication,
   reconcileInterruptedPublishingJobs,
 } from '../src/lib/studio/job-repo.ts';
 import { runScheduledPublishingCycle } from '../src/lib/studio/scheduled-worker.ts';
@@ -386,6 +388,9 @@ test('runScheduledPublishingCycle revalidates Notion state and records dry-run a
           rowCount: 1,
         };
       }
+      if (text.includes("SET status = 'publishing'")) {
+        return { rows: [{ id: params[0] }], rowCount: 1 };
+      }
       if (text.includes('WITH updated AS')) {
         persistedOutcomes.push({ text, params });
         return { rows: [{ id: params[0] }], rowCount: 1 };
@@ -429,21 +434,34 @@ test('zip.ts is consolidated to re-export canonical DEFLATE zip-writer.ts', () =
   assert.equal(entries[0].data.toString('utf8'), 'world');
 });
 
-test('revalidateJobAgainstNotion verifies approval, revision, synthetic, and status before publishing', async () => {
+test('revalidateJobAgainstNotion verifies approval, revision, synthetic, status, content, due, media order, and hash', async () => {
+  const scheduledAtUtc = '2026-12-25T00:00:00.000Z';
+  const mediaIds = ['11111111-1111-4111-8111-111111111111'];
+  const approvalHash = computeApprovalHash({
+    notionPageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    contentRevision: 2,
+    destination: 'daily-deploy',
+    destinationAccountId: null,
+    scheduledAtUtc,
+    title: 'Valid Post',
+    markdown: 'Body text',
+    mediaIds,
+  });
   const baseJob = {
     id: 'job-rv',
     idempotencyKey: 'idem-rv',
     notionPageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     destination: 'daily-deploy',
+    destinationAccountId: null,
     contentRevision: 2,
     approvedRevision: 2,
-    approvalHash: 'h',
+    approvalHash,
     approvedBy: 'admin',
     synthetic: false,
     dryRun: true,
-    scheduledAtUtc: '2026-12-25T00:00:00.000Z',
-    payload: { notionPageId: 'a', contentRevision: 2, title: 'T', slug: 't', markdown: 'M' },
-    mediaIds: [],
+    scheduledAtUtc,
+    payload: { notionPageId: 'a', contentRevision: 2, title: 'Valid Post', slug: 'valid-post', markdown: 'Body text' },
+    mediaIds,
     status: 'claimed',
     attempts: 0,
     maxAttempts: 3,
@@ -469,12 +487,39 @@ test('revalidateJobAgainstNotion verifies approval, revision, synthetic, and sta
             Name: { title: [{ plain_text: 'Valid Post' }] },
             Slug: { rich_text: [{ plain_text: 'valid-post' }] },
             Markdown: { rich_text: [{ plain_text: 'Body text' }] },
+            Due: { date: { start: scheduledAtUtc } },
+            Media: { relation: [{ id: mediaIds[0] }] },
           },
         }),
         { status: 200 }
       ),
   });
   assert.equal(okRes.ok, true);
+
+  const editedRes = await revalidateJobAgainstNotion(baseJob, {
+    env,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          archived: false,
+          properties: {
+            Synthetic: { checkbox: false },
+            'Public Approval': { checkbox: true },
+            Revision: { number: 2 },
+            'Approved Revision': { number: 2 },
+            Status: { select: { name: 'Available to Deploy' } },
+            Name: { title: [{ plain_text: 'Valid Post' }] },
+            Slug: { rich_text: [{ plain_text: 'valid-post' }] },
+            Markdown: { rich_text: [{ plain_text: 'Tampered directly in Notion!' }] },
+            Due: { date: { start: scheduledAtUtc } },
+            Media: { relation: [{ id: mediaIds[0] }] },
+          },
+        }),
+        { status: 200 }
+      ),
+  });
+  assert.equal(editedRes.ok, false);
+  assert.match(editedRes.reason, /Markdown body changed/);
 
   const driftedRes = await revalidateJobAgainstNotion(baseJob, {
     env,
@@ -561,10 +606,38 @@ test('github-dispatch-adapter returns dry-run without fetch, gates live deploy, 
     },
   });
   const liveRes = await liveAdapter.publish(payload, { dryRun: false, idempotencyKey: 'idem-live-002' });
-  assert.equal(liveRes.outcome, 'published');
+  assert.equal(liveRes.outcome, 'dispatched', 'Workflow dispatch acceptance must NEVER be treated as published');
   assert.equal(
     dispatchedUrl,
     'https://api.github.com/repos/owner/thedailydeploy/actions/workflows/publish.yml/dispatches'
   );
   assert.deepEqual(dispatchedBody, { ref: 'main', inputs: { dry_run: 'false' } });
+});
+
+test('markJobPublishing guards pre-call lock and recordVerifiedWebsitePublication issues verified receipt', async () => {
+  const queries = [];
+  const fakeDb = {
+    async query(text, params = []) {
+      queries.push({ text, params });
+      return { rows: [{ id: params[0] }], rowCount: 1 };
+    },
+    async batch() {
+      throw new Error('Must not call batch()');
+    },
+  };
+
+  const locked = await markJobPublishing(fakeDb, 'job-pre-1', 'worker-z', 90);
+  assert.equal(locked, true);
+  assert.match(queries[0].text, /WHERE id = \$1\s+AND status = 'claimed'\s+AND lease_owner = \$2/);
+
+  const verified = await recordVerifiedWebsitePublication(
+    fakeDb,
+    { id: 'job-pre-1', destination: 'daily-deploy', contentRevision: 2, approvalHash: 'hash-v' },
+    'https://example.com/journal/post/',
+    'receipt-v-1',
+    'studio-verifier'
+  );
+  assert.equal(verified, true);
+  assert.match(queries[1].text, /'verified'/);
+  assert.match(queries[1].text, /status IN \('dispatched', 'deploying', 'verifying'\)/);
 });

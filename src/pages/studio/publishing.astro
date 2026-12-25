@@ -1,0 +1,311 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { authenticateStudioRequest } from '../../lib/studio/auth';
+import { getRuntimeEnv } from '../../lib/studio/env';
+
+export const prerender = false;
+
+const env = await getRuntimeEnv();
+const session = await authenticateStudioRequest(Astro.request, env);
+if (!session.authenticated) {
+  return Astro.redirect('/studio/login/');
+}
+---
+<StudioLayout title="Publishing Centre" session={session}>
+  <div style="display: grid; gap: 1.25rem;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
+      <div>
+        <p class="mono muted" style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 6px;">
+          Operations
+        </p>
+        <h1 style="margin: 0 0 6px;">Publishing Centre</h1>
+        <p class="muted" style="margin: 0;">
+          Monitor durable publication jobs, dispatched deployments, verified receipts, and the global pause switch.
+        </p>
+      </div>
+      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+        <button type="button" id="pc-pause-btn" class="btn">Loading pause state…</button>
+        <button type="button" id="pc-run-btn" class="btn btn-primary">Run Worker Cycle</button>
+        <a href="/studio/new/" class="btn">+ New Draft</a>
+      </div>
+    </div>
+
+    <div id="pc-status" class="mono muted" role="status" style="font-size: 0.84rem;"></div>
+
+    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem;">
+      <div class="card" style="padding: 1rem;">
+        <div class="mono muted" style="font-size: 0.78rem;">Scheduled</div>
+        <div id="stat-scheduled" style="font-size: 1.6rem; font-weight: 700;">—</div>
+      </div>
+      <div class="card" style="padding: 1rem;">
+        <div class="mono muted" style="font-size: 0.78rem;">Dispatched / Verifying</div>
+        <div id="stat-dispatched" style="font-size: 1.6rem; font-weight: 700;">—</div>
+      </div>
+      <div class="card" style="padding: 1rem;">
+        <div class="mono muted" style="font-size: 0.78rem;">Published</div>
+        <div id="stat-published" style="font-size: 1.6rem; font-weight: 700;">—</div>
+      </div>
+      <div class="card" style="padding: 1rem;">
+        <div class="mono muted" style="font-size: 0.78rem;">Failed / Reconciling</div>
+        <div id="stat-failed" style="font-size: 1.6rem; font-weight: 700;">—</div>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;" id="pc-filters">
+      <button type="button" class="btn" data-filter="">All</button>
+      <button type="button" class="btn" data-filter="scheduled">Scheduled</button>
+      <button type="button" class="btn" data-filter="dispatched">Dispatched</button>
+      <button type="button" class="btn" data-filter="reconciling">Reconciling</button>
+      <button type="button" class="btn" data-filter="dry-run">Dry Run</button>
+      <button type="button" class="btn" data-filter="published">Published</button>
+      <button type="button" class="btn" data-filter="failed">Failed</button>
+    </div>
+
+    <div class="card" style="overflow-x: auto; padding: 0;">
+      <table style="width: 100%; border-collapse: collapse; font-size: 0.88rem;">
+        <thead>
+          <tr style="text-align: left; border-bottom: 1px solid var(--border);">
+            <th style="padding: 0.75rem 1rem;">Destination</th>
+            <th style="padding: 0.75rem 1rem;">Scheduled (IST)</th>
+            <th style="padding: 0.75rem 1rem;">Rev</th>
+            <th style="padding: 0.75rem 1rem;">Status</th>
+            <th style="padding: 0.75rem 1rem;">Mode</th>
+            <th style="padding: 0.75rem 1rem;">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="pc-tbody">
+          <tr><td colspan="6" style="padding: 1rem;" class="muted">Loading publication jobs…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script is:inline define:vars={{ csrfToken: session.csrfToken || '' }}>
+    (function () {
+      var tbody = document.getElementById('pc-tbody');
+      var statusEl = document.getElementById('pc-status');
+      var pauseBtn = document.getElementById('pc-pause-btn');
+      var runBtn = document.getElementById('pc-run-btn');
+      var currentFilter = '';
+      var isPaused = false;
+
+      function fmtIST(iso) {
+        if (!iso) return '—';
+        try {
+          return new Intl.DateTimeFormat('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          }).format(new Date(iso));
+        } catch (e) {
+          return iso;
+        }
+      }
+
+      async function loadPause() {
+        try {
+          var r = await fetch('/api/studio/jobs/pause/');
+          var d = await r.json();
+          if (!r.ok || !d.ok) {
+            if (pauseBtn) pauseBtn.textContent = 'DB Unconfigured';
+            return;
+          }
+          isPaused = Boolean(d.paused);
+          if (pauseBtn) {
+            pauseBtn.textContent = isPaused ? 'Resume Publishing (Paused)' : 'Pause Publishing';
+          }
+        } catch (e) {
+          if (pauseBtn) pauseBtn.textContent = 'Pause Unavailable';
+        }
+      }
+
+      function setStat(id, val) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = String(val);
+      }
+
+      async function loadJobs() {
+        if (!tbody) return;
+        try {
+          var url = '/api/studio/jobs/list/' + (currentFilter ? '?status=' + encodeURIComponent(currentFilter) : '');
+          var r = await fetch(url);
+          var d = await r.json();
+          if (!r.ok || !d.ok) {
+            tbody.innerHTML = '';
+            var trErr = document.createElement('tr');
+            var tdErr = document.createElement('td');
+            tdErr.colSpan = 6;
+            tdErr.style.padding = '1rem';
+            tdErr.textContent = d.error || 'Unable to load jobs (check DAILYDEPLOY_DATABASE_URL).';
+            trErr.appendChild(tdErr);
+            tbody.appendChild(trErr);
+            return;
+          }
+          var jobs = Array.isArray(d.jobs) ? d.jobs : [];
+          if (!currentFilter) {
+            setStat('stat-scheduled', jobs.filter(function (j) { return j.status === 'scheduled'; }).length);
+            setStat('stat-dispatched', jobs.filter(function (j) { return ['dispatched', 'deploying', 'verifying'].indexOf(j.status) >= 0; }).length);
+            setStat('stat-published', jobs.filter(function (j) { return j.status === 'published'; }).length);
+            setStat('stat-failed', jobs.filter(function (j) { return ['failed', 'reconciling'].indexOf(j.status) >= 0; }).length);
+          }
+
+          tbody.innerHTML = '';
+          if (jobs.length === 0) {
+            var emptyTr = document.createElement('tr');
+            var emptyTd = document.createElement('td');
+            emptyTd.colSpan = 6;
+            emptyTd.style.padding = '1rem';
+            emptyTd.className = 'muted';
+            emptyTd.textContent = 'No publication jobs found.';
+            emptyTr.appendChild(emptyTd);
+            tbody.appendChild(emptyTr);
+            return;
+          }
+
+          jobs.forEach(function (j) {
+            var tr = document.createElement('tr');
+            tr.style.borderBottom = '1px solid var(--border)';
+            [
+              j.destination,
+              fmtIST(j.scheduled_at_utc),
+              'r' + (j.content_revision || '?'),
+              j.status,
+              j.dry_run ? 'dry-run' : 'live',
+            ].forEach(function (val) {
+              var td = document.createElement('td');
+              td.style.padding = '0.7rem 1rem';
+              td.textContent = String(val);
+              tr.appendChild(td);
+            });
+
+            var tdAct = document.createElement('td');
+            tdAct.style.cssText = 'padding:0.7rem 1rem;display:flex;gap:0.4rem;flex-wrap:wrap;';
+            if (j.notion_page_id) {
+              var editLink = document.createElement('a');
+              editLink.className = 'btn';
+              var kind = j.destination === 'daily-deploy' ? 'publication' : 'calendar';
+              editLink.href = '/studio/editor/' + encodeURIComponent(j.notion_page_id) + '/?kind=' + kind;
+              editLink.textContent = 'Edit';
+              tdAct.appendChild(editLink);
+            }
+            if (['dispatched', 'deploying', 'verifying'].indexOf(j.status) >= 0) {
+              var verifyBtn = document.createElement('button');
+              verifyBtn.type = 'button';
+              verifyBtn.className = 'btn btn-primary';
+              verifyBtn.textContent = 'Verify Live';
+              verifyBtn.addEventListener('click', function () { verifyJob(j.id); });
+              tdAct.appendChild(verifyBtn);
+            }
+            if (['draft', 'approved', 'scheduled'].indexOf(j.status) >= 0) {
+              var cancelBtn = document.createElement('button');
+              cancelBtn.type = 'button';
+              cancelBtn.className = 'btn';
+              cancelBtn.textContent = 'Cancel';
+              cancelBtn.addEventListener('click', function () { cancelJobById(j.id); });
+              tdAct.appendChild(cancelBtn);
+            }
+            if (j.status === 'failed') {
+              var retryBtn = document.createElement('button');
+              retryBtn.type = 'button';
+              retryBtn.className = 'btn btn-primary';
+              retryBtn.textContent = 'Retry';
+              retryBtn.addEventListener('click', function () { retryJobById(j.id); });
+              tdAct.appendChild(retryBtn);
+            }
+            tr.appendChild(tdAct);
+            tbody.appendChild(tr);
+          });
+        } catch (err) {
+          if (statusEl) statusEl.textContent = 'Error loading jobs: ' + (err && err.message ? err.message : err);
+        }
+      }
+
+      async function cancelJobById(jobId) {
+        if (statusEl) statusEl.textContent = 'Cancelling job…';
+        var r = await fetch('/api/studio/jobs/cancel/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+          body: JSON.stringify({ jobId: jobId }),
+        });
+        var d = await r.json();
+        if (statusEl) statusEl.textContent = d.ok ? 'Cancelled ' + jobId : 'Error: ' + d.error;
+        await loadJobs();
+      }
+
+      async function verifyJob(jobId) {
+        if (statusEl) statusEl.textContent = 'Verifying live URL for ' + jobId + '…';
+        var r = await fetch('/api/studio/jobs/verify/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+          body: JSON.stringify({ jobId: jobId }),
+        });
+        var d = await r.json();
+        if (statusEl) statusEl.textContent = d.ok ? 'Verified Published: ' + d.verifiedUrl : 'Verify failed: ' + d.error;
+        await loadJobs();
+      }
+
+      async function retryJobById(jobId) {
+        if (statusEl) statusEl.textContent = 'Re-queuing failed job…';
+        var r = await fetch('/api/studio/jobs/retry/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+          body: JSON.stringify({ jobId: jobId }),
+        });
+        var d = await r.json();
+        if (statusEl) statusEl.textContent = d.ok ? 'Re-queued ' + jobId : 'Retry failed: ' + d.error;
+        await loadJobs();
+      }
+
+      if (pauseBtn) {
+        pauseBtn.addEventListener('click', async function () {
+          var next = !isPaused;
+          var r = await fetch('/api/studio/jobs/pause/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+            body: JSON.stringify({ paused: next }),
+          });
+          var d = await r.json();
+          if (d.ok) {
+            isPaused = d.paused;
+            pauseBtn.textContent = isPaused ? 'Resume Publishing (Paused)' : 'Pause Publishing';
+            if (statusEl) statusEl.textContent = isPaused ? 'Global publishing PAUSED.' : 'Global publishing resumed.';
+          } else if (statusEl) {
+            statusEl.textContent = 'Pause error: ' + d.error;
+          }
+        });
+      }
+
+      if (runBtn) {
+        runBtn.addEventListener('click', async function () {
+          runBtn.disabled = true;
+          if (statusEl) statusEl.textContent = 'Running publishing worker cycle…';
+          try {
+            var r = await fetch('/api/studio/jobs/run-cycle/', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Studio-CSRF': csrfToken },
+              body: JSON.stringify({ limit: 10 }),
+            });
+            var d = await r.json();
+            if (!r.ok || !d.ok) throw new Error(d.error || 'Cycle failed');
+            if (statusEl) statusEl.textContent = 'Cycle complete: ' + JSON.stringify(d.summary);
+            await loadJobs();
+          } catch (err) {
+            if (statusEl) statusEl.textContent = 'Error: ' + (err && err.message ? err.message : err);
+          } finally {
+            runBtn.disabled = false;
+          }
+        });
+      }
+
+      document.querySelectorAll('#pc-filters button[data-filter]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          currentFilter = btn.getAttribute('data-filter') || '';
+          loadJobs();
+        });
+      });
+
+      loadPause();
+      loadJobs();
+    })();
+  </script>
+</StudioLayout>
