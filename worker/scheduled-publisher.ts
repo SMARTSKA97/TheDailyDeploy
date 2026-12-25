@@ -1,6 +1,6 @@
 import { createNeonHttpClient } from '../src/lib/traffic/db.ts';
-import { getPlatformAdapter, type DestinationId } from '../src/lib/studio/adapters.ts';
-import { createGitHubDispatchWebsiteAdapter } from '../src/lib/studio/github-dispatch-adapter.ts';
+import { resolveAdapterForJob } from '../src/lib/studio/adapter-resolver.ts';
+import type { DeployTarget } from '../src/lib/studio/github-dispatch-adapter.ts';
 import { revalidateJobAgainstNotion } from '../src/lib/studio/notion-revalidator.ts';
 import { runScheduledPublishingCycle } from '../src/lib/studio/scheduled-worker.ts';
 import { sendFailureAlert } from '../src/lib/studio/notifications.ts';
@@ -8,6 +8,7 @@ import { sendFailureAlert } from '../src/lib/studio/notifications.ts';
 export interface PublisherWorkerEnv {
   DAILYDEPLOY_DATABASE_URL?: string;
   DATABASE_URL?: string;
+  STUDIO_CREDENTIAL_KEY?: string;
   NOTION_TOKEN?: string;
   NOTION_PUBLICATIONS_DB_ID?: string;
   NOTION_PARENT_PAGE_ID?: string;
@@ -15,7 +16,10 @@ export interface PublisherWorkerEnv {
   GITHUB_DISPATCH_TOKEN?: string;
   GITHUB_WORKFLOW_FILE?: string;
   SITE_URL?: string;
+  DEPLOY_TARGET?: DeployTarget;
+  ENABLE_STAGING_DEPLOY?: string;
   ENABLE_PRODUCTION_DEPLOY?: string;
+  ENABLE_SOCIAL_PUBLISHING?: string;
   WORKER_ID?: string;
   ALERT_WEBHOOK_URL?: string;
   RESEND_API_KEY?: string;
@@ -26,8 +30,9 @@ export interface PublisherWorkerEnv {
 /**
  * Standalone Cloudflare Worker `scheduled()` entrypoint for Daily Deploy publishing.
  * - No AI dependency at publication time.
- * - Keeps all social live adapters disabled.
- * - Dispatches GitHub Actions publish.yml only when ENABLE_PRODUCTION_DEPLOY === 'true'.
+ * - Separates `dry-run`, `staging`, and `production` targets explicitly.
+ * - Resolves account-backed social adapters only when ENABLE_SOCIAL_PUBLISHING === 'true'
+ *   AND the target account is `connected` with a non-expired encrypted credential.
  */
 export async function handleScheduledPublish(
   env: PublisherWorkerEnv,
@@ -39,14 +44,10 @@ export async function handleScheduledPublish(
   }
 
   const db = createNeonHttpClient(dbUrl);
+  const enableStaging = env.ENABLE_STAGING_DEPLOY === 'true';
   const enableProd = env.ENABLE_PRODUCTION_DEPLOY === 'true';
-  const websiteAdapter = createGitHubDispatchWebsiteAdapter({
-    repo: env.GITHUB_REPO,
-    token: env.GITHUB_DISPATCH_TOKEN,
-    workflowFile: env.GITHUB_WORKFLOW_FILE || 'publish.yml',
-    enableProductionDeploy: enableProd,
-    fetchImpl: options.fetchImpl,
-  });
+  const enableSocial = env.ENABLE_SOCIAL_PUBLISHING === 'true';
+  const deployTarget: DeployTarget = env.DEPLOY_TARGET || (enableProd ? 'production' : enableStaging ? 'staging' : 'dry-run');
 
   const workerId = env.WORKER_ID || `cf-cron-${Date.now()}`;
   const summary = await runScheduledPublishingCycle(db, {
@@ -55,8 +56,19 @@ export async function handleScheduledPublish(
     now: options.now,
     siteUrl: env.SITE_URL,
     fetchImpl: options.fetchImpl,
-    adapterFor: (destination: DestinationId) =>
-      destination === 'daily-deploy' ? websiteAdapter : getPlatformAdapter(destination),
+    resolveAdapter: (job) =>
+      resolveAdapterForJob(job.destination, job.destinationAccountId, {
+        db,
+        credentialKey: env.STUDIO_CREDENTIAL_KEY,
+        enableSocialPublishing: enableSocial,
+        enableStagingDeploy: enableStaging,
+        enableProductionDeploy: enableProd,
+        deployTarget,
+        githubRepo: env.GITHUB_REPO,
+        githubDispatchToken: env.GITHUB_DISPATCH_TOKEN,
+        githubWorkflowFile: env.GITHUB_WORKFLOW_FILE,
+        fetchImpl: options.fetchImpl,
+      }),
     revalidateNotion: (job) =>
       revalidateJobAgainstNotion(job, {
         env: {

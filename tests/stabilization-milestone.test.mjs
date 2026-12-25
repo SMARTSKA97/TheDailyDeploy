@@ -15,6 +15,8 @@ import { createDevToAdapter } from '../src/lib/studio/devto-adapter.ts';
 import { createFacebookAdapter } from '../src/lib/studio/facebook-adapter.ts';
 import { createXAdapter } from '../src/lib/studio/x-adapter.ts';
 import { sendFailureAlert } from '../src/lib/studio/notifications.ts';
+import { encryptCredentials } from '../src/lib/studio/credentials.ts';
+import { resolveAdapterForJob } from '../src/lib/studio/adapter-resolver.ts';
 import { verifyDeployedWebsitePublication } from '../src/lib/studio/deployment-verifier.ts';
 import {
   claimDueJobs,
@@ -663,7 +665,35 @@ test('github-dispatch-adapter returns dry-run without fetch, gates live deploy, 
     dispatchedUrl,
     'https://api.github.com/repos/owner/thedailydeploy/actions/workflows/publish.yml/dispatches'
   );
-  assert.deepEqual(dispatchedBody, { ref: 'main', inputs: { dry_run: 'false' } });
+  assert.deepEqual(dispatchedBody, {
+    ref: 'main',
+    inputs: {
+      dry_run: 'false',
+      target: 'production',
+      job_id: 'idem-live-002',
+      publication_id: payload.notionPageId,
+      approved_revision: '2',
+      content_fingerprint: crypto.createHash('sha256').update(payload.markdown, 'utf8').digest('hex'),
+    },
+  });
+
+  // Explicit staging target works while production remains disabled
+  let stagingInputs;
+  const stagingAdapter = createGitHubDispatchWebsiteAdapter({
+    repo: 'owner/thedailydeploy',
+    token: 'ghp_staging_tok',
+    target: 'staging',
+    enableStagingDeploy: true,
+    enableProductionDeploy: false,
+    fetchImpl: async (_url, init) => {
+      stagingInputs = JSON.parse(init.body).inputs;
+      return new Response(null, { status: 204 });
+    },
+  });
+  const stagingRes = await stagingAdapter.publish(payload, { dryRun: false, idempotencyKey: 'idem-stg-001' });
+  assert.equal(stagingRes.outcome, 'dispatched');
+  assert.equal(stagingInputs.target, 'staging');
+  assert.equal(stagingInputs.job_id, 'idem-stg-001');
 });
 
 test('markJobPublishing guards pre-call lock and recordVerifiedWebsitePublication issues verified receipt', async () => {
@@ -930,4 +960,67 @@ test('sendFailureAlert no-ops safely when unconfigured and posts webhook when co
   assert.equal(sent.sent, true);
   assert.equal(sent.channel, 'webhook');
   assert.match(sentBody.text, /Cycle failed/);
+});
+
+test('resolveAdapterForJob decrypts connected credentials, gates disabled/expired accounts, and keeps manual queues', async () => {
+  const masterKey = 'super-secret-master-key-for-tests-12345';
+  const encrypted = encryptCredentials({ accessToken: 'li_tok_ok', authorUrn: 'urn:li:person:abc' }, masterKey);
+  const expiredEnc = encryptCredentials({ accessToken: 'li_tok_old', authorUrn: 'urn:li:person:abc' }, masterKey);
+
+  const fakeDb = {
+    async query(_text, params = []) {
+      const id = params[0];
+      if (id === 'acct-ok') {
+        return {
+          rows: [{ id, platform: 'linkedin', status: 'connected', encrypted_credentials: encrypted.ciphertext, token_expires_at: '2099-01-01T00:00:00Z' }],
+          rowCount: 1,
+        };
+      }
+      if (id === 'acct-expired') {
+        return {
+          rows: [{ id, platform: 'linkedin', status: 'connected', encrypted_credentials: expiredEnc.ciphertext, token_expires_at: '2020-01-01T00:00:00Z' }],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+    async batch() {
+      throw new Error('no batch');
+    },
+  };
+
+  // Manual queue stays manual-queue
+  const ig = await resolveAdapterForJob('instagram', 'acct-ok', { db: fakeDb, credentialKey: masterKey, enableSocialPublishing: true });
+  assert.equal(ig.mode, 'manual-queue');
+
+  // Expired account falls back to gated default adapter (never sends live post)
+  const exp = await resolveAdapterForJob('linkedin', 'acct-expired', {
+    db: fakeDb,
+    credentialKey: masterKey,
+    enableSocialPublishing: true,
+    fetchImpl: async () => { throw new Error('must not call LinkedIn with expired token'); },
+  });
+  const expRes = await exp.publish({ notionPageId: 'p', contentRevision: 1, title: 'T', markdown: 'Hi' }, { dryRun: false, idempotencyKey: 'k1' });
+  assert.equal(expRes.outcome, 'permanent-error');
+
+  // Global flag off blocks live publish even for connected account
+  const off = await resolveAdapterForJob('linkedin', 'acct-ok', {
+    db: fakeDb,
+    credentialKey: masterKey,
+    enableSocialPublishing: false,
+    fetchImpl: async () => { throw new Error('must not call when global flag is false'); },
+  });
+  const offRes = await off.publish({ notionPageId: 'p', contentRevision: 1, title: 'T', markdown: 'Hi' }, { dryRun: false, idempotencyKey: 'k2' });
+  assert.equal(offRes.outcome, 'permanent-error');
+
+  // Connected + enabled decrypts and invokes provider
+  const live = await resolveAdapterForJob('linkedin', 'acct-ok', {
+    db: fakeDb,
+    credentialKey: masterKey,
+    enableSocialPublishing: true,
+    fetchImpl: async () => new Response(null, { status: 201, headers: { 'x-restli-id': 'urn:li:share:555' } }),
+  });
+  const liveRes = await live.publish({ notionPageId: 'p', contentRevision: 1, title: 'T', markdown: 'Hi' }, { dryRun: false, idempotencyKey: 'k3' });
+  assert.equal(liveRes.outcome, 'published');
+  assert.equal(liveRes.externalPostId, 'urn:li:share:555');
 });

@@ -1,0 +1,111 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { authenticateStudioRequest } from '../../lib/studio/auth';
+import { getRuntimeEnv } from '../../lib/studio/env';
+
+export const prerender = false;
+
+const env = await getRuntimeEnv();
+const session = await authenticateStudioRequest(Astro.request, env);
+if (!session.authenticated) {
+  return Astro.redirect('/studio/login/');
+}
+---
+<StudioLayout title="Readiness" session={session}>
+  <div style="display: grid; gap: 1.25rem;">
+    <div>
+      <p class="mono muted" style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 6px;">
+        Operations
+      </p>
+      <h1 style="margin: 0 0 6px;">Production Readiness</h1>
+      <p class="muted" style="margin: 0;">
+        Live non-secret configuration, database migration, R2 binding, social token expiry, and queue health checks.
+      </p>
+    </div>
+
+    <div id="rd-root" class="grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.9rem;">
+      <div class="card muted">Running readiness checks…</div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin: 0 0 0.5rem; font-size: 1rem;">Missing Configuration Checklist</h2>
+      <ul id="rd-missing" class="mono" style="margin: 0; padding-left: 1.2rem; font-size: 0.84rem; display: grid; gap: 0.35rem;"></ul>
+    </div>
+  </div>
+
+  <script is:inline>
+    (function () {
+      var root = document.getElementById('rd-root');
+      var missingEl = document.getElementById('rd-missing');
+      if (!root) return;
+
+      function card(title, lines) {
+        var div = document.createElement('div');
+        div.className = 'card';
+        div.style.cssText = 'padding:1rem;display:grid;gap:0.35rem;';
+        var h = document.createElement('strong');
+        h.className = 'mono';
+        h.style.fontSize = '0.84rem';
+        h.textContent = title;
+        div.appendChild(h);
+        lines.forEach(function (l) {
+          var p = document.createElement('div');
+          p.className = 'muted';
+          p.style.fontSize = '0.86rem';
+          p.textContent = l;
+          div.appendChild(p);
+        });
+        return div;
+      }
+
+      fetch('/api/studio/readiness/')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || !d.ok) throw new Error((d && d.error) || 'Failed to load readiness');
+          root.innerHTML = '';
+          root.appendChild(card('Neon Postgres', [
+            'Connected: ' + (d.database.connected ? 'Yes' : 'No'),
+            'Global Pause: ' + (d.database.globalPause === null ? 'Unknown' : (d.database.globalPause ? 'PAUSED' : 'Active')),
+            'Migrations: ' + (d.database.migrations.length ? d.database.migrations.join(', ') : 'None recorded'),
+          ]));
+          root.appendChild(card('Notion & Storage', [
+            'Notion Token: ' + (d.notion.tokenConfigured ? 'Set' : 'Missing'),
+            'Notion DB Target: ' + (d.notion.targetConfigured ? 'Set' : 'Missing'),
+            'R2 Media Bucket: ' + (d.storage.r2Bound ? 'Bound' : 'Missing'),
+          ]));
+          root.appendChild(card('Dispatch & Gates', [
+            'GitHub Repo/Token: ' + (d.githubDispatch.repoConfigured && d.githubDispatch.tokenConfigured ? 'Configured' : 'Incomplete'),
+            'Staging Enabled: ' + (d.deployment.stagingEnabled ? 'Yes' : 'No'),
+            'Production Enabled: ' + (d.deployment.productionEnabled ? 'Yes' : 'No (Safe)'),
+            'Social Live Enabled: ' + (d.deployment.socialEnabled ? 'Yes' : 'No (Safe)'),
+            'Alerts Configured: ' + (d.alerts.configured ? 'Yes' : 'Optional / Unset'),
+          ]));
+          root.appendChild(card('Jobs & Accounts', [
+            'Pending: ' + d.jobs.pending + ' · Overdue: ' + d.jobs.overdue,
+            'Dispatched: ' + d.jobs.dispatched + ' · Reconciling: ' + d.jobs.reconciling,
+            'Published: ' + d.jobs.published + ' · Failed: ' + d.jobs.failed,
+            'Accounts: ' + d.accounts.connected + '/' + d.accounts.total + ' connected (' + d.accounts.expired + ' expired, ' + d.accounts.expiringSoon + ' expiring <7d)',
+          ]));
+
+          if (missingEl) {
+            missingEl.innerHTML = '';
+            if (!d.missing || d.missing.length === 0) {
+              var liOk = document.createElement('li');
+              liOk.textContent = 'All core configuration keys are present.';
+              missingEl.appendChild(liOk);
+            } else {
+              d.missing.forEach(function (k) {
+                var li = document.createElement('li');
+                li.textContent = k;
+                missingEl.appendChild(li);
+              });
+            }
+          }
+        })
+        .catch(function (err) {
+          root.innerHTML = '';
+          root.appendChild(card('Error', [String(err && err.message ? err.message : err)]));
+        });
+    })();
+  </script>
+</StudioLayout>

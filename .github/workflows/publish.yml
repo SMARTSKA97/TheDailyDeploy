@@ -8,6 +8,31 @@ on:
         required: true
         type: boolean
         default: true
+      target:
+        description: 'Deployment target (dry-run, staging, production)'
+        required: false
+        type: string
+        default: 'dry-run'
+      job_id:
+        description: 'Originating publication job ID for correlation'
+        required: false
+        type: string
+        default: ''
+      publication_id:
+        description: 'Notion publication page ID for correlation'
+        required: false
+        type: string
+        default: ''
+      approved_revision:
+        description: 'Exact approved content revision'
+        required: false
+        type: string
+        default: ''
+      content_fingerprint:
+        description: 'SHA-256 fingerprint of approved markdown'
+        required: false
+        type: string
+        default: ''
   # Scheduled publishing intentionally disabled until production Notion credentials
   # and explicit deployment approval are configured:
   # schedule:

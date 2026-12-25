@@ -51,6 +51,7 @@ export async function runScheduledPublishingCycle(
     siteUrl?: string;
     fetchImpl?: typeof fetch;
     adapterFor?: (destination: DestinationId) => PlatformAdapter;
+    resolveAdapter?: (job: PublicationJobRecord) => Promise<PlatformAdapter>;
     revalidateNotion?: (job: PublicationJobRecord) => Promise<AuthoritativeRevalidation>;
   }
 ): Promise<WorkerCycleResult> {
@@ -165,7 +166,9 @@ export async function runScheduledPublishingCycle(
       continue;
     }
 
-    const adapter = resolveAdapter(job.destination);
+    const adapter = options.resolveAdapter
+      ? await options.resolveAdapter(job)
+      : resolveAdapter(job.destination);
     const exec = await executePublicationJob(job, adapter, {
       globalPause: false,
       workerId: options.workerId,

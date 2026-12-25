@@ -1,26 +1,33 @@
+import crypto from 'node:crypto';
 import type { AdapterPublishResult, AdapterReconcileResult, PlatformAdapter, PublishPayload } from './adapters.ts';
+
+export type DeployTarget = 'dry-run' | 'staging' | 'production';
 
 export interface GitHubDispatchConfig {
   repo?: string; // e.g. "owner/repo"
   workflowFile?: string; // default "publish.yml"
   ref?: string; // default "main"
   token?: string;
+  target?: DeployTarget;
+  enableStagingDeploy?: boolean;
   enableProductionDeploy?: boolean;
   fetchImpl?: typeof fetch;
 }
 
 /**
  * Production-safe PlatformAdapter for the Daily Deploy static website.
- * Triggers GitHub Actions workflow_dispatch ONLY when:
- *   - opts.dryRun === false
- *   - config.enableProductionDeploy === true
- *   - config.repo and config.token are provided
- * Otherwise executes safely in dry-run mode or returns a permanent gated error.
+ * Explicitly separates `dry-run`, `staging`, and `production` targets:
+ *   - `dry-run` (or opts.dryRun === true): never calls GitHub API.
+ *   - `staging`: allowed when `enableStagingDeploy === true` even if production is disabled.
+ *   - `production`: allowed ONLY when `enableProductionDeploy === true`.
+ * Passes correlation inputs (`target`, `job_id`, `publication_id`, `approved_revision`,
+ * `content_fingerprint`) to GitHub workflow_dispatch.
  */
 export function createGitHubDispatchWebsiteAdapter(config: GitHubDispatchConfig = {}): PlatformAdapter {
   const workflowFile = config.workflowFile || 'publish.yml';
   const ref = config.ref || 'main';
   const fetchImpl = config.fetchImpl ?? globalThis.fetch;
+  const target: DeployTarget = config.target || 'production';
 
   return {
     id: 'daily-deploy',
@@ -39,22 +46,32 @@ export function createGitHubDispatchWebsiteAdapter(config: GitHubDispatchConfig 
       const check = this.validate(payload);
       if (!check.ok) return { outcome: 'permanent-error', error: check.error };
 
-      if (opts.dryRun) {
+      const contentFingerprint = crypto.createHash('sha256').update(payload.markdown, 'utf8').digest('hex');
+
+      if (opts.dryRun || target === 'dry-run') {
         return {
           outcome: 'dry-run',
           externalPostId: `dryrun-daily-deploy-${opts.idempotencyKey.slice(0, 12)}`,
           externalUrl: undefined,
           summary: {
             dryRun: true,
+            target: 'dry-run',
             workflowFile,
             ref,
             slug: payload.slug,
             revision: payload.contentRevision,
+            contentFingerprint,
           },
         };
       }
 
-      if (!config.enableProductionDeploy) {
+      if (target === 'staging' && !config.enableStagingDeploy) {
+        return {
+          outcome: 'permanent-error',
+          error: 'Website staging dispatch blocked: ENABLE_STAGING_DEPLOY is not true.',
+        };
+      }
+      if (target === 'production' && !config.enableProductionDeploy) {
         return {
           outcome: 'permanent-error',
           error: 'Website production dispatch blocked: ENABLE_PRODUCTION_DEPLOY is not true.',
@@ -63,11 +80,20 @@ export function createGitHubDispatchWebsiteAdapter(config: GitHubDispatchConfig 
       if (!config.repo || !config.token) {
         return {
           outcome: 'permanent-error',
-          error: 'Website production dispatch requires GITHUB_REPO and GITHUB_DISPATCH_TOKEN.',
+          error: 'Website dispatch requires GITHUB_REPO and GITHUB_DISPATCH_TOKEN.',
         };
       }
 
       const endpoint = `https://api.github.com/repos/${config.repo}/actions/workflows/${encodeURIComponent(workflowFile)}/dispatches`;
+      const inputs = {
+        dry_run: 'false',
+        target,
+        job_id: opts.idempotencyKey,
+        publication_id: payload.notionPageId,
+        approved_revision: String(payload.contentRevision),
+        content_fingerprint: contentFingerprint,
+      };
+
       try {
         const res = await fetchImpl(endpoint, {
           method: 'POST',
@@ -78,22 +104,21 @@ export function createGitHubDispatchWebsiteAdapter(config: GitHubDispatchConfig 
             'Content-Type': 'application/json',
             'User-Agent': 'DailyDeploy-Studio-Publisher',
           },
-          body: JSON.stringify({
-            ref,
-            inputs: { dry_run: 'false' },
-          }),
+          body: JSON.stringify({ ref, inputs }),
         });
 
         if (res.status === 204 || res.status === 200) {
           return {
             outcome: 'dispatched',
-            externalPostId: `gha-${workflowFile}-${opts.idempotencyKey.slice(0, 12)}`,
+            externalPostId: `gha-${target}-${workflowFile}-${opts.idempotencyKey.slice(0, 12)}`,
             summary: {
               repo: config.repo,
               workflowFile,
               ref,
+              target,
+              contentFingerprint,
               dispatched: true,
-              note: 'Workflow accepted by GitHub Actions; job stays in dispatched until live URL verification issues a verified receipt.',
+              note: 'Workflow accepted by GitHub Actions; job stays in dispatched until /deployment-manifest.json verification issues a verified receipt.',
             },
           };
         }

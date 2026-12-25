@@ -5,6 +5,8 @@ import { getRuntimeEnv } from '../../../../lib/studio/env';
 import { getTrafficDb } from '../../../../lib/traffic/db';
 import { runScheduledPublishingCycle } from '../../../../lib/studio/scheduled-worker';
 import { revalidateJobAgainstNotion } from '../../../../lib/studio/notion-revalidator';
+import { resolveAdapterForJob } from '../../../../lib/studio/adapter-resolver';
+import type { DeployTarget } from '../../../../lib/studio/github-dispatch-adapter';
 
 export const prerender = false;
 
@@ -46,12 +48,31 @@ export const POST: APIRoute = async ({ request }) => {
     // Keep default limit
   }
 
+  const enableStaging = env.ENABLE_STAGING_DEPLOY === 'true';
+  const enableProd = env.ENABLE_PRODUCTION_DEPLOY === 'true';
+  const enableSocial = env.ENABLE_SOCIAL_PUBLISHING === 'true';
+  const deployTarget: DeployTarget =
+    (env.DEPLOY_TARGET as DeployTarget | undefined) ||
+    (enableProd ? 'production' : enableStaging ? 'staging' : 'dry-run');
+
   const workerId = `studio-manual-${crypto.randomUUID().slice(0, 8)}`;
   try {
     const summary = await runScheduledPublishingCycle(db, {
       workerId,
       limit,
       siteUrl: env.SITE_URL,
+      resolveAdapter: (job) =>
+        resolveAdapterForJob(job.destination, job.destinationAccountId, {
+          db,
+          credentialKey: env.STUDIO_CREDENTIAL_KEY,
+          enableSocialPublishing: enableSocial,
+          enableStagingDeploy: enableStaging,
+          enableProductionDeploy: enableProd,
+          deployTarget,
+          githubRepo: env.GITHUB_REPO,
+          githubDispatchToken: env.GITHUB_DISPATCH_TOKEN,
+          githubWorkflowFile: env.GITHUB_WORKFLOW_FILE,
+        }),
       revalidateNotion: (job) => revalidateJobAgainstNotion(job, { env }),
     });
     return new Response(JSON.stringify({ ok: true, workerId, summary }), {
