@@ -51,6 +51,7 @@ export const POST: APIRoute = async ({ request }) => {
     const summary = await runScheduledPublishingCycle(db, {
       workerId,
       limit,
+      siteUrl: env.SITE_URL,
       revalidateNotion: (job) => revalidateJobAgainstNotion(job, { env }),
     });
     return new Response(JSON.stringify({ ok: true, workerId, summary }), {

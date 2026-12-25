@@ -1,10 +1,14 @@
+import crypto from 'node:crypto';
 import type { NeonDbClient } from '../traffic/db.ts';
 import { getPlatformAdapter, type DestinationId, type PlatformAdapter } from './adapters.ts';
+import { verifyDeployedWebsitePublication } from './deployment-verifier.ts';
 import {
   claimDueJobs,
   isGlobalPauseEnabled,
+  listJobsAwaitingVerification,
   markJobPublishing,
   persistJobOutcome,
+  recordVerifiedWebsitePublication,
   reconcileInterruptedPublishingJobs,
 } from './job-repo.ts';
 import { executePublicationJob, type PublicationJobRecord } from './orchestrator.ts';
@@ -17,6 +21,7 @@ export interface AuthoritativeRevalidation {
 export interface WorkerCycleResult {
   paused: boolean;
   reconciledCount: number;
+  verifiedCount: number;
   claimedCount: number;
   dispatchedCount: number;
   publishedCount: number;
@@ -43,6 +48,8 @@ export async function runScheduledPublishingCycle(
     limit?: number;
     leaseSeconds?: number;
     now?: Date;
+    siteUrl?: string;
+    fetchImpl?: typeof fetch;
     adapterFor?: (destination: DestinationId) => PlatformAdapter;
     revalidateNotion?: (job: PublicationJobRecord) => Promise<AuthoritativeRevalidation>;
   }
@@ -50,6 +57,7 @@ export async function runScheduledPublishingCycle(
   const result: WorkerCycleResult = {
     paused: false,
     reconciledCount: 0,
+    verifiedCount: 0,
     claimedCount: 0,
     dispatchedCount: 0,
     publishedCount: 0,
@@ -67,6 +75,40 @@ export async function runScheduledPublishingCycle(
 
   const interrupted = await reconcileInterruptedPublishingJobs(db, options.workerId);
   result.reconciledCount = interrupted.length;
+
+  // Automatically verify previously dispatched website deployments via /deployment-manifest.json
+  if (options.siteUrl && /^https:\/\//i.test(options.siteUrl.trim())) {
+    const awaiting = await listJobsAwaitingVerification(db, options.limit ?? 10);
+    for (const pendingJob of awaiting) {
+      const check = await verifyDeployedWebsitePublication(
+        {
+          siteUrl: options.siteUrl,
+          slug: String(pendingJob.payload?.slug || ''),
+          contentRevision: pendingJob.contentRevision,
+          markdown: String(pendingJob.payload?.markdown || ''),
+          expectedMediaCount: pendingJob.mediaIds.length,
+        },
+        { fetchImpl: options.fetchImpl }
+      );
+      if (check.status === 'verified' && check.verifiedUrl) {
+        const saved = await recordVerifiedWebsitePublication(
+          db,
+          {
+            id: pendingJob.id,
+            destination: pendingJob.destination,
+            contentRevision: pendingJob.contentRevision,
+            approvalHash: pendingJob.approvalHash,
+          },
+          check.verifiedUrl,
+          crypto.randomUUID(),
+          options.workerId
+        );
+        if (saved) result.verifiedCount++;
+      } else if (check.status === 'mismatch') {
+        result.errors.push({ jobId: pendingJob.id, error: check.reason || 'Deployment mismatch' });
+      }
+    }
+  }
 
   const claimed = await claimDueJobs(
     db,

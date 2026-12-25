@@ -1,13 +1,15 @@
 # TEST_REPORT.md — Verification & Test Results
 
-**Date**: 2026-12-25  
-**Base Commit**: `cc3da36`  
+**Date**: 2026-12-26  
+**Base Commit**: `d875b19`  
 **Adapter**: `@astrojs/cloudflare`
 
 ## 1. Automated Test Suite (`npm test`)
 Executed `node --test tests/*.test.mjs`:
-- **Total**: 80 tests | **Passed**: 80 | **Failed**: 0 | **Duration**: `3426.9837ms`
-- New/updated `tests/stabilization-milestone.test.mjs` (11 tests):
+- **Total**: 82 tests | **Passed**: 82 | **Failed**: 0 | **Duration**: `4832.4485ms`
+- New/updated `tests/stabilization-milestone.test.mjs` (13 tests):
+  - `verifyDeployedWebsitePublication` exact manifest verification (`slug`, `revision`, SHA-256 `contentHash`, `mediaCount`, HTTP 200 route) blocking older revisions with identical titles
+  - `revalidateJobAgainstNotion` rejecting removed `Due` timestamps
   - `github-dispatch-adapter` returns `outcome: 'dispatched'` (never `'published'`)
   - `markJobPublishing` pre-call lease-owned lock & `recordVerifiedWebsitePublication` verified receipt CTE
   - Full-payload `revalidateJobAgainstNotion` catching direct Notion `Markdown` edits, `Revision` drift, `Due`, `Slug`, ordered `Media`, and `approvalHash` parity
@@ -22,8 +24,8 @@ Executed `node --test tests/*.test.mjs`:
   - `registerMediaAssetInNotion` creating `Private` `Media Library` rows with UUID `Stable ID`
 
 ## 2. Build & Secret Isolation (`npm run build` + `npm run verify-deploy`)
-- `npm run build` (`ASTRO_TELEMETRY_DISABLED=1`): Built cleanly in `9.23s` (`prebuild` generated `src/lib/publishing/generated-validators.mjs`; all static routes prerendered).
-- `npm run verify-deploy`: **Passed** (`104` public files + `79` server files checked, `0` secret leaks).
+- `npm run build` (`ASTRO_TELEMETRY_DISABLED=1`): Built cleanly in `7.04s` (`prebuild` generated `src/lib/publishing/generated-validators.mjs`; prerendered `/deployment-manifest.json` and all static routes).
+- `npm run verify-deploy`: **Passed** (`105` public files + `81` server files checked, `0` secret leaks).
 
 ## 3. Verification Boundaries (Honest Status)
 - **Live Verified (this turn)**: Not executed against live Notion, Neon Postgres, or Cloudflare R2/Workers environments.

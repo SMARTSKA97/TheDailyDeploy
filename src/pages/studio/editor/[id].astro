@@ -192,6 +192,7 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
         kind: kindParam,
         initialLastEdited: record.lastEdited || '',
         initialRevision: record.revision ?? null,
+        initialMediaIds: Array.isArray(record.mediaIds) ? record.mediaIds : [],
         platformLimit,
       }}
     >
@@ -211,8 +212,105 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
         var dirty = false;
         var expectedLastEdited = initialLastEdited;
         var expectedRevision = initialRevision;
-        var attachedMediaIds = [];
+        var attachedMediaIds = Array.isArray(initialMediaIds) ? initialMediaIds.slice() : [];
         var attachedMediaBindings = [];
+
+        function renderExistingMediaChips() {
+          if (!mediaList) return;
+          mediaList.querySelectorAll('[data-existing-media]').forEach(function (n) { n.remove(); });
+          if (attachedMediaIds.length === 0) return;
+          attachedMediaIds.forEach(function (mid, idx) {
+            var chip = document.createElement('div');
+            chip.className = 'mono';
+            chip.setAttribute('data-existing-media', mid);
+            chip.style.cssText = 'font-size:0.76rem;padding:4px 8px;border:1px solid var(--border);border-radius:6px;display:inline-flex;align-items:center;gap:4px;';
+            var span = document.createElement('span');
+            span.textContent = (idx === 0 ? '[Cover] ' : '') + String(mid).slice(0, 8) + '…';
+            chip.appendChild(span);
+
+            if (idx > 0) {
+              var up = document.createElement('button');
+              up.type = 'button';
+              up.title = 'Move earlier';
+              up.textContent = '←';
+              up.style.cssText = 'background:none;border:none;color:inherit;cursor:pointer;padding:0 2px;';
+              up.addEventListener('click', function () {
+                var tmp = attachedMediaIds[idx - 1];
+                attachedMediaIds[idx - 1] = attachedMediaIds[idx];
+                attachedMediaIds[idx] = tmp;
+                dirty = true;
+                if (saveStatus) saveStatus.textContent = 'Unsaved changes';
+                renderExistingMediaChips();
+              });
+              chip.appendChild(up);
+            }
+            if (idx < attachedMediaIds.length - 1) {
+              var dn = document.createElement('button');
+              dn.type = 'button';
+              dn.title = 'Move later';
+              dn.textContent = '→';
+              dn.style.cssText = 'background:none;border:none;color:inherit;cursor:pointer;padding:0 2px;';
+              dn.addEventListener('click', function () {
+                var tmp = attachedMediaIds[idx + 1];
+                attachedMediaIds[idx + 1] = attachedMediaIds[idx];
+                attachedMediaIds[idx] = tmp;
+                dirty = true;
+                if (saveStatus) saveStatus.textContent = 'Unsaved changes';
+                renderExistingMediaChips();
+              });
+              chip.appendChild(dn);
+            }
+
+            var rm = document.createElement('button');
+            rm.type = 'button';
+            rm.textContent = '×';
+            rm.title = 'Detach';
+            rm.style.cssText = 'background:none;border:none;color:inherit;cursor:pointer;padding:0 2px;';
+            rm.addEventListener('click', function () {
+              attachedMediaIds = attachedMediaIds.filter(function (id) { return id !== mid; });
+              attachedMediaBindings = attachedMediaBindings.filter(function (b) { return b.id !== mid; });
+              dirty = true;
+              if (saveStatus) saveStatus.textContent = 'Unsaved changes';
+              renderExistingMediaChips();
+            });
+            chip.appendChild(rm);
+            mediaList.appendChild(chip);
+          });
+        }
+
+        // Safe browser-local draft autosave (never overwrites Notion until explicit Save)
+        var autosaveKey = 'dd-studio-draft-' + pageId;
+        var autosaveTimer = null;
+        try {
+          var savedDraftRaw = localStorage.getItem(autosaveKey);
+          if (savedDraftRaw) {
+            var savedDraft = JSON.parse(savedDraftRaw);
+            if (savedDraft && typeof savedDraft.markdown === 'string' && savedDraft.markdown !== (mdEl ? mdEl.value : '')) {
+              if (confirm('Restore unsaved local draft from ' + (savedDraft.savedAt || 'earlier session') + '?')) {
+                if (titleEl && typeof savedDraft.title === 'string') titleEl.value = savedDraft.title;
+                if (mdEl) mdEl.value = savedDraft.markdown;
+                dirty = true;
+                if (saveStatus) saveStatus.textContent = 'Restored local draft (unsaved)';
+                updateMetrics();
+              } else {
+                localStorage.removeItem(autosaveKey);
+              }
+            }
+          }
+        } catch (e) {}
+
+        function scheduleAutosave() {
+          if (autosaveTimer) clearTimeout(autosaveTimer);
+          autosaveTimer = setTimeout(function () {
+            try {
+              localStorage.setItem(autosaveKey, JSON.stringify({
+                title: titleEl ? titleEl.value : '',
+                markdown: mdEl ? mdEl.value : '',
+                savedAt: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }),
+              }));
+            } catch (e) {}
+          }, 800);
+        }
 
         function updateMetrics() {
           if (!mdEl || !metricsEl) return;
@@ -231,6 +329,7 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
             dirty = true;
             if (saveStatus) saveStatus.textContent = 'Unsaved changes';
             updateMetrics();
+            scheduleAutosave();
           });
         });
 
@@ -278,6 +377,7 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
           }
 
           dirty = false;
+          try { localStorage.removeItem(autosaveKey); } catch (e) {}
           if (conflictBanner) conflictBanner.style.display = 'none';
           if (data.page) {
             expectedLastEdited = data.page.lastEdited;
@@ -303,6 +403,7 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
         var regInput = document.getElementById('ed-media-register');
         var uploadStatus = document.getElementById('upload-status');
         var mediaList = document.getElementById('ed-media-list');
+        renderExistingMediaChips();
 
         if (uploadBtn && fileInput) {
           uploadBtn.addEventListener('click', async function () {

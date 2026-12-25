@@ -134,14 +134,16 @@ export async function revalidateJobAgainstNotion(
     }
   }
 
-  // Scheduled timestamp parity (when Due is present on the authoritative page)
+  // Scheduled Due timestamp must still exist and match the approved job timestamp.
+  // Rejecting missing Due prevents silent removal in Notion from bypassing schedule checks.
   const dueStart = props['Due']?.date?.start as string | undefined;
-  if (dueStart) {
-    const notionDueMs = Date.parse(dueStart);
-    const jobDueMs = Date.parse(job.scheduledAtUtc);
-    if (Number.isNaN(notionDueMs) || notionDueMs !== jobDueMs) {
-      return { ok: false, reason: 'Scheduled Due timestamp changed in Notion since approval' };
-    }
+  if (!dueStart) {
+    return { ok: false, reason: 'Scheduled Due timestamp was removed in Notion since approval' };
+  }
+  const notionDueMs = Date.parse(dueStart);
+  const jobDueMs = Date.parse(job.scheduledAtUtc);
+  if (Number.isNaN(notionDueMs) || notionDueMs !== jobDueMs) {
+    return { ok: false, reason: 'Scheduled Due timestamp changed in Notion since approval' };
   }
 
   // Ordered Media relation parity (when job declares mediaIds)
@@ -152,6 +154,39 @@ export async function revalidateJobAgainstNotion(
       notionMediaIds.every((id, idx) => id === job.mediaIds[idx]);
     if (!sameOrder) {
       return { ok: false, reason: 'Media attachments or ordering changed in Notion since approval' };
+    }
+  }
+
+  // For website publications, verify every attached Media Library page is still non-synthetic and Cleared
+  if (isWebsite && job.mediaIds.length > 0) {
+    for (const mediaId of job.mediaIds) {
+      if (!/^[a-f0-9-]{32,36}$/i.test(mediaId)) {
+        return { ok: false, reason: `Invalid attached Media page ID "${mediaId}"` };
+      }
+      const mRes = await fetchImpl(`${NOTION_API_BASE}/pages/${mediaId}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${creds.token}`,
+          'Notion-Version': NOTION_VERSION,
+        },
+      });
+      if (!mRes.ok) {
+        return { ok: false, reason: `Attached Media page ${mediaId} could not be verified (${mRes.status})` };
+      }
+      const mPage = (await mRes.json()) as { archived?: boolean; properties?: Record<string, any> };
+      if (mPage.archived) {
+        return { ok: false, reason: `Attached Media page ${mediaId} is archived` };
+      }
+      if (Boolean(mPage.properties?.['Synthetic']?.checkbox)) {
+        return { ok: false, reason: `Attached Media page ${mediaId} is marked Synthetic` };
+      }
+      const mStatus = mPage.properties?.['Status']?.select?.name ?? null;
+      if (mStatus !== 'Cleared') {
+        return {
+          ok: false,
+          reason: `Attached Media page ${mediaId} is "${mStatus ?? 'null'}" (must be "Cleared" for website publication)`,
+        };
+      }
     }
   }
 

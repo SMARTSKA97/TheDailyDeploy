@@ -8,7 +8,14 @@ import {
   registerMediaAssetInNotion,
 } from '../src/lib/studio/notion-creator.ts';
 import { revalidateJobAgainstNotion } from '../src/lib/studio/notion-revalidator.ts';
+import crypto from 'node:crypto';
 import { createGitHubDispatchWebsiteAdapter } from '../src/lib/studio/github-dispatch-adapter.ts';
+import { createLinkedInAdapter } from '../src/lib/studio/linkedin-adapter.ts';
+import { createDevToAdapter } from '../src/lib/studio/devto-adapter.ts';
+import { createFacebookAdapter } from '../src/lib/studio/facebook-adapter.ts';
+import { createXAdapter } from '../src/lib/studio/x-adapter.ts';
+import { sendFailureAlert } from '../src/lib/studio/notifications.ts';
+import { verifyDeployedWebsitePublication } from '../src/lib/studio/deployment-verifier.ts';
 import {
   claimDueJobs,
   createPublicationJob,
@@ -474,8 +481,17 @@ test('revalidateJobAgainstNotion verifies approval, revision, synthetic, status,
 
   const okRes = await revalidateJobAgainstNotion(baseJob, {
     env,
-    fetchImpl: async () =>
-      new Response(
+    fetchImpl: async (url) => {
+      if (String(url).includes(mediaIds[0])) {
+        return new Response(
+          JSON.stringify({
+            archived: false,
+            properties: { Synthetic: { checkbox: false }, Status: { select: { name: 'Cleared' } } },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
         JSON.stringify({
           archived: false,
           properties: {
@@ -492,9 +508,45 @@ test('revalidateJobAgainstNotion verifies approval, revision, synthetic, status,
           },
         }),
         { status: 200 }
-      ),
+      );
+    },
   });
   assert.equal(okRes.ok, true);
+
+  const privateMediaRes = await revalidateJobAgainstNotion(baseJob, {
+    env,
+    fetchImpl: async (url) => {
+      if (String(url).includes(mediaIds[0])) {
+        return new Response(
+          JSON.stringify({
+            archived: false,
+            properties: { Synthetic: { checkbox: false }, Status: { select: { name: 'Private' } } },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          archived: false,
+          properties: {
+            Synthetic: { checkbox: false },
+            'Public Approval': { checkbox: true },
+            Revision: { number: 2 },
+            'Approved Revision': { number: 2 },
+            Status: { select: { name: 'Available to Deploy' } },
+            Name: { title: [{ plain_text: 'Valid Post' }] },
+            Slug: { rich_text: [{ plain_text: 'valid-post' }] },
+            Markdown: { rich_text: [{ plain_text: 'Body text' }] },
+            Due: { date: { start: scheduledAtUtc } },
+            Media: { relation: [{ id: mediaIds[0] }] },
+          },
+        }),
+        { status: 200 }
+      );
+    },
+  });
+  assert.equal(privateMediaRes.ok, false);
+  assert.match(privateMediaRes.reason, /Cleared/);
 
   const editedRes = await revalidateJobAgainstNotion(baseJob, {
     env,
@@ -640,4 +692,242 @@ test('markJobPublishing guards pre-call lock and recordVerifiedWebsitePublicatio
   assert.equal(verified, true);
   assert.match(queries[1].text, /'verified'/);
   assert.match(queries[1].text, /status IN \('dispatched', 'deploying', 'verifying'\)/);
+});
+
+test('verifyDeployedWebsitePublication prevents older revision with identical title from passing', async () => {
+  const newMarkdown = '## Updated Content\nRewritten body with same title.';
+  const oldMarkdown = '## Old Content\nOriginal body.';
+  const newHash = crypto.createHash('sha256').update(newMarkdown, 'utf8').digest('hex');
+  const oldHash = crypto.createHash('sha256').update(oldMarkdown, 'utf8').digest('hex');
+
+  // 1. Live site still serves rev 1 with old hash → must return pending
+  const pendingRes = await verifyDeployedWebsitePublication(
+    {
+      siteUrl: 'https://deploy.example.com',
+      slug: 'understanding-workers',
+      contentRevision: 2,
+      markdown: newMarkdown,
+      expectedMediaCount: 2,
+    },
+    {
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            version: '1.0.0',
+            generatedAt: '2026-12-26T00:00:00Z',
+            entries: [
+              { id: 'pub-1', slug: 'understanding-workers', route: '/journal/understanding-workers/', revision: 1, contentHash: oldHash, mediaCount: 2 },
+            ],
+          }),
+          { status: 200 }
+        ),
+    }
+  );
+  assert.equal(pendingRes.status, 'pending');
+  assert.match(pendingRes.reason, /awaiting revision 2/);
+
+  // 2. Live site serves rev 2 but different content hash → must return mismatch
+  const mismatchRes = await verifyDeployedWebsitePublication(
+    {
+      siteUrl: 'https://deploy.example.com',
+      slug: 'understanding-workers',
+      contentRevision: 2,
+      markdown: newMarkdown,
+    },
+    {
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            version: '1.0.0',
+            generatedAt: '2026-12-26T00:00:00Z',
+            entries: [
+              { id: 'pub-1', slug: 'understanding-workers', route: '/journal/understanding-workers/', revision: 2, contentHash: oldHash, mediaCount: 2 },
+            ],
+          }),
+          { status: 200 }
+        ),
+    }
+  );
+  assert.equal(mismatchRes.status, 'mismatch');
+  assert.match(mismatchRes.reason, /Content hash mismatch/);
+
+  // 3. Live site serves rev 2 with matching hash and HTTP 200 route → verified!
+  const okRes = await verifyDeployedWebsitePublication(
+    {
+      siteUrl: 'https://deploy.example.com',
+      slug: 'understanding-workers',
+      contentRevision: 2,
+      markdown: newMarkdown,
+      expectedMediaCount: 2,
+    },
+    {
+      fetchImpl: async (url) => {
+        if (String(url).endsWith('/deployment-manifest.json')) {
+          return new Response(
+            JSON.stringify({
+              version: '1.0.0',
+              generatedAt: '2026-12-26T00:00:00Z',
+              entries: [
+                { id: 'pub-1', slug: 'understanding-workers', route: '/articles/understanding-workers/', revision: 2, contentHash: newHash, mediaCount: 2 },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response('<html><h1>Understanding Workers</h1></html>', { status: 200 });
+      },
+    }
+  );
+  assert.equal(okRes.status, 'verified');
+  assert.equal(okRes.verifiedUrl, 'https://deploy.example.com/articles/understanding-workers/');
+});
+
+test('revalidateJobAgainstNotion rejects removed Due timestamp', async () => {
+  const scheduledAtUtc = '2026-12-25T00:00:00.000Z';
+  const approvalHash = computeApprovalHash({
+    notionPageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    contentRevision: 1,
+    destination: 'daily-deploy',
+    destinationAccountId: null,
+    scheduledAtUtc,
+    title: 'Post',
+    markdown: 'Body',
+    mediaIds: [],
+  });
+  const res = await revalidateJobAgainstNotion(
+    {
+      id: 'job-nodue',
+      idempotencyKey: 'idem-nodue',
+      notionPageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      destination: 'daily-deploy',
+      destinationAccountId: null,
+      contentRevision: 1,
+      approvedRevision: 1,
+      approvalHash,
+      approvedBy: 'admin',
+      synthetic: false,
+      dryRun: true,
+      scheduledAtUtc,
+      payload: { notionPageId: 'a', contentRevision: 1, title: 'Post', slug: 'post', markdown: 'Body' },
+      mediaIds: [],
+      status: 'claimed',
+      attempts: 0,
+      maxAttempts: 3,
+      nextRetryAtUtc: null,
+      leaseOwner: 'w',
+      leaseExpiresAtUtc: null,
+      lastError: null,
+    },
+    {
+      env: { NODE_ENV: 'production', NOTION_TOKEN: 'secret_test_token' },
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            archived: false,
+            properties: {
+              Synthetic: { checkbox: false },
+              'Public Approval': { checkbox: true },
+              Revision: { number: 1 },
+              'Approved Revision': { number: 1 },
+              Status: { select: { name: 'Available to Deploy' } },
+              Name: { title: [{ plain_text: 'Post' }] },
+              Slug: { rich_text: [{ plain_text: 'post' }] },
+              Markdown: { rich_text: [{ plain_text: 'Body' }] },
+              Due: { date: null },
+            },
+          }),
+          { status: 200 }
+        ),
+    }
+  );
+  assert.equal(res.ok, false);
+  assert.match(res.reason, /Due timestamp was removed/);
+});
+
+test('linkedin-adapter keeps live publishing gated and appends canonical URL when enabled', async () => {
+  const payload = {
+    notionPageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    contentRevision: 1,
+    title: 'Post',
+    markdown: 'Shipped automated verification today.',
+    canonicalUrl: 'https://deploy.example.com/journal/post/',
+  };
+  const dry = createLinkedInAdapter({ enableLivePublish: false, fetchImpl: async () => { throw new Error('no fetch'); } });
+  assert.equal((await dry.publish(payload, { dryRun: true, idempotencyKey: 'li-dry' })).outcome, 'dry-run');
+  assert.equal((await dry.publish(payload, { dryRun: false, idempotencyKey: 'li-gate' })).outcome, 'permanent-error');
+
+  let body;
+  const live = createLinkedInAdapter({
+    accessToken: 'tok',
+    authorUrn: 'urn:li:person:123',
+    enableLivePublish: true,
+    fetchImpl: async (_url, init) => {
+      body = JSON.parse(init.body);
+      return new Response(null, { status: 201, headers: { 'x-restli-id': 'urn:li:share:999' } });
+    },
+  });
+  const res = await live.publish(payload, { dryRun: false, idempotencyKey: 'li-live' });
+  assert.equal(res.outcome, 'published');
+  assert.match(body.commentary, /https:\/\/deploy\.example\.com\/journal\/post\//);
+});
+
+test('devto-adapter keeps live publishing gated and sets canonical_url + normalized tags', async () => {
+  const payload = {
+    notionPageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    contentRevision: 1,
+    title: 'Zero-Downtime Publishing',
+    markdown: '## Architecture\nBody text.',
+    canonicalUrl: 'https://deploy.example.com/journal/zero-downtime/',
+    tags: ['Astro-JS', 'TypeScript', 'Cloudflare', 'CI/CD', 'ExtraTag'],
+  };
+  const dry = createDevToAdapter({ enableLivePublish: false, fetchImpl: async () => { throw new Error('no fetch'); } });
+  assert.equal((await dry.publish(payload, { dryRun: true, idempotencyKey: 'dev-dry' })).outcome, 'dry-run');
+  assert.equal((await dry.publish(payload, { dryRun: false, idempotencyKey: 'dev-gate' })).outcome, 'permanent-error');
+
+  let body;
+  const live = createDevToAdapter({
+    apiKey: 'dev_test_key',
+    enableLivePublish: true,
+    fetchImpl: async (_url, init) => {
+      body = JSON.parse(init.body);
+      return new Response(JSON.stringify({ id: 42, url: 'https://dev.to/user/zero-downtime-42' }), { status: 201 });
+    },
+  });
+  const res = await live.publish(payload, { dryRun: false, idempotencyKey: 'dev-live' });
+  assert.equal(res.outcome, 'published');
+  assert.equal(res.externalUrl, 'https://dev.to/user/zero-downtime-42');
+  assert.equal(body.article.canonical_url, 'https://deploy.example.com/journal/zero-downtime/');
+  assert.deepEqual(body.article.tags, ['astrojs', 'typescript', 'cloudflare', 'cicd']);
+});
+
+test('facebook and x adapters remain gated by default and enforce platform limits', async () => {
+  const fb = createFacebookAdapter({ enableLivePublish: false, fetchImpl: async () => { throw new Error('no fetch'); } });
+  const fbPayload = { notionPageId: 'a', contentRevision: 1, title: 'T', markdown: 'Hello FB' };
+  assert.equal((await fb.publish(fbPayload, { dryRun: true, idempotencyKey: 'fb1' })).outcome, 'dry-run');
+  assert.equal((await fb.publish(fbPayload, { dryRun: false, idempotencyKey: 'fb2' })).outcome, 'permanent-error');
+
+  const x = createXAdapter({ enableLivePublish: false, fetchImpl: async () => { throw new Error('no fetch'); } });
+  assert.equal(x.validate({ notionPageId: 'a', contentRevision: 1, title: 'T', markdown: 'x'.repeat(281) }).ok, false);
+  assert.equal((await x.publish({ notionPageId: 'a', contentRevision: 1, title: 'T', markdown: 'Short tweet' }, { dryRun: true, idempotencyKey: 'x1' })).outcome, 'dry-run');
+  assert.equal((await x.publish({ notionPageId: 'a', contentRevision: 1, title: 'T', markdown: 'Short tweet' }, { dryRun: false, idempotencyKey: 'x2' })).outcome, 'permanent-error');
+});
+
+test('sendFailureAlert no-ops safely when unconfigured and posts webhook when configured', async () => {
+  const noop = await sendFailureAlert({ subject: 'Test', workerId: 'w1', errors: [{ jobId: 'j1', error: 'boom' }] });
+  assert.equal(noop.sent, false);
+
+  let sentBody;
+  const sent = await sendFailureAlert(
+    { subject: 'Cycle failed', workerId: 'w1', errors: [{ jobId: 'j1', error: 'boom' }], reconciledCount: 1 },
+    {
+      webhookUrl: 'https://hooks.example.com/alert',
+      fetchImpl: async (_url, init) => {
+        sentBody = JSON.parse(init.body);
+        return new Response('ok', { status: 200 });
+      },
+    }
+  );
+  assert.equal(sent.sent, true);
+  assert.equal(sent.channel, 'webhook');
+  assert.match(sentBody.text, /Cycle failed/);
 });

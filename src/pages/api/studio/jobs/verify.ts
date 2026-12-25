@@ -4,13 +4,15 @@ import { authenticateStudioRequest, validateCsrf } from '../../../../lib/studio/
 import { getRuntimeEnv } from '../../../../lib/studio/env';
 import { getTrafficDb } from '../../../../lib/traffic/db';
 import { recordVerifiedWebsitePublication } from '../../../../lib/studio/job-repo';
+import { verifyDeployedWebsitePublication } from '../../../../lib/studio/deployment-verifier';
 import type { DestinationId } from '../../../../lib/studio/adapters';
 
 export const prerender = false;
 
 /**
- * Verifies a live deployed website article URL before transitioning a `dispatched`,
- * `deploying`, or `verifying` job to `published` and issuing an immutable `verified` receipt.
+ * Verifies a live deployed website article using exact `/deployment-manifest.json`
+ * metadata (`slug`, `revision`, SHA-256 `contentHash`, and `mediaCount`) plus an HTTP 200
+ * check on the resolved public route before issuing an immutable `verified` receipt.
  */
 export const POST: APIRoute = async ({ request }) => {
   const env = await getRuntimeEnv();
@@ -67,7 +69,7 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   const res = await db.query<Record<string, any>>(
-    `SELECT id, destination, content_revision, approval_hash, status, payload_snapshot
+    `SELECT id, destination, content_kind, content_revision, approval_hash, status, payload_snapshot, media_manifest
      FROM dailydeploy.publication_jobs WHERE id = $1 LIMIT 1`,
     [jobId]
   );
@@ -88,45 +90,20 @@ export const POST: APIRoute = async ({ request }) => {
     );
   }
 
-  const slug = String(row.payload_snapshot?.slug || '').trim();
-  const title = String(row.payload_snapshot?.title || '').trim();
-  if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
-    return new Response(JSON.stringify({ ok: false, error: 'Job payload is missing a valid slug' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-    });
-  }
+  const check = await verifyDeployedWebsitePublication({
+    siteUrl,
+    slug: String(row.payload_snapshot?.slug || ''),
+    contentRevision: Number(row.content_revision),
+    markdown: String(row.payload_snapshot?.markdown || ''),
+    contentKind: String(row.content_kind || 'journal'),
+    expectedMediaCount: Array.isArray(row.media_manifest) ? row.media_manifest.length : 0,
+  });
 
-  const expectedUrl = `${siteUrl}/journal/${slug}/`;
-  let liveRes: Response;
-  try {
-    liveRes = await fetch(expectedUrl, { method: 'GET' });
-  } catch (err) {
+  if (check.status !== 'verified' || !check.verifiedUrl) {
     return new Response(
-      JSON.stringify({ ok: false, error: `Failed to fetch live URL ${expectedUrl}: ${err instanceof Error ? err.message : String(err)}` }),
+      JSON.stringify({ ok: false, status: check.status, error: check.reason || 'Deployment not yet verified' }),
       {
-        status: 502,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-      }
-    );
-  }
-
-  if (!liveRes.ok) {
-    return new Response(
-      JSON.stringify({ ok: false, error: `Live URL returned HTTP ${liveRes.status} (expected 200)` }),
-      {
-        status: 502,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-      }
-    );
-  }
-
-  const html = await liveRes.text();
-  if (title && !html.includes(title)) {
-    return new Response(
-      JSON.stringify({ ok: false, error: 'Live page responded 200 but does not yet contain the approved title' }),
-      {
-        status: 409,
+        status: check.status === 'mismatch' ? 409 : 502,
         headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
       }
     );
@@ -140,7 +117,7 @@ export const POST: APIRoute = async ({ request }) => {
       contentRevision: Number(row.content_revision),
       approvalHash: String(row.approval_hash),
     },
-    expectedUrl,
+    check.verifiedUrl,
     crypto.randomUUID(),
     session.email || 'studio-verifier'
   );
@@ -153,7 +130,14 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   return new Response(
-    JSON.stringify({ ok: true, jobId, status: 'published', verifiedUrl: expectedUrl }),
+    JSON.stringify({
+      ok: true,
+      jobId,
+      status: 'published',
+      verifiedUrl: check.verifiedUrl,
+      verifiedRevision: check.matchedEntry?.revision,
+      contentHash: check.matchedEntry?.contentHash,
+    }),
     {
       status: 200,
       headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },

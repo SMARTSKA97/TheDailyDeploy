@@ -3,6 +3,7 @@ import { getPlatformAdapter, type DestinationId } from '../src/lib/studio/adapte
 import { createGitHubDispatchWebsiteAdapter } from '../src/lib/studio/github-dispatch-adapter.ts';
 import { revalidateJobAgainstNotion } from '../src/lib/studio/notion-revalidator.ts';
 import { runScheduledPublishingCycle } from '../src/lib/studio/scheduled-worker.ts';
+import { sendFailureAlert } from '../src/lib/studio/notifications.ts';
 
 export interface PublisherWorkerEnv {
   DAILYDEPLOY_DATABASE_URL?: string;
@@ -13,8 +14,13 @@ export interface PublisherWorkerEnv {
   GITHUB_REPO?: string;
   GITHUB_DISPATCH_TOKEN?: string;
   GITHUB_WORKFLOW_FILE?: string;
+  SITE_URL?: string;
   ENABLE_PRODUCTION_DEPLOY?: string;
   WORKER_ID?: string;
+  ALERT_WEBHOOK_URL?: string;
+  RESEND_API_KEY?: string;
+  ALERT_EMAIL_TO?: string;
+  ALERT_EMAIL_FROM?: string;
 }
 
 /**
@@ -47,6 +53,8 @@ export async function handleScheduledPublish(
     workerId,
     limit: options.limit ?? 10,
     now: options.now,
+    siteUrl: env.SITE_URL,
+    fetchImpl: options.fetchImpl,
     adapterFor: (destination: DestinationId) =>
       destination === 'daily-deploy' ? websiteAdapter : getPlatformAdapter(destination),
     revalidateNotion: (job) =>
@@ -60,6 +68,24 @@ export async function handleScheduledPublish(
         fetchImpl: options.fetchImpl,
       }),
   });
+
+  if (summary.errors.length > 0 || summary.reconciledCount > 0) {
+    await sendFailureAlert(
+      {
+        subject: `Publishing cycle attention needed (${summary.errors.length} error(s), ${summary.reconciledCount} reconciling)`,
+        workerId,
+        errors: summary.errors,
+        reconciledCount: summary.reconciledCount,
+      },
+      {
+        webhookUrl: env.ALERT_WEBHOOK_URL,
+        resendApiKey: env.RESEND_API_KEY,
+        alertEmailTo: env.ALERT_EMAIL_TO,
+        alertEmailFrom: env.ALERT_EMAIL_FROM,
+        fetchImpl: options.fetchImpl,
+      }
+    );
+  }
 
   return { ok: true, workerId, enableProductionDeploy: enableProd, summary };
 }

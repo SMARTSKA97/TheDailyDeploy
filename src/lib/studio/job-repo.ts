@@ -220,6 +220,25 @@ export async function claimDueJobs(
 }
 
 /**
+ * Lists jobs awaiting automatic deployment verification (`dispatched`, `deploying`, `verifying`).
+ */
+export async function listJobsAwaitingVerification(
+  db: NeonDbClient,
+  limit = 20
+): Promise<PublicationJobRecord[]> {
+  const res = await db.query<Record<string, any>>(
+    `SELECT * FROM dailydeploy.publication_jobs
+     WHERE status IN ('dispatched', 'deploying', 'verifying')
+       AND destination IN ('daily-deploy', 'portfolio')
+       AND synthetic = false
+     ORDER BY updated_at ASC
+     LIMIT $1`,
+    [limit]
+  );
+  return res.rows.map(mapJobRow);
+}
+
+/**
  * Atomically transitions a claimed job into `publishing` BEFORE any external HTTP call.
  * If this returns false, the worker no longer owns the lease and MUST NOT execute the adapter.
  */

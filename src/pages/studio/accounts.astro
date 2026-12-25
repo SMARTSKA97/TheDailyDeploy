@@ -1,0 +1,115 @@
+---
+import StudioLayout from '../../layouts/StudioLayout.astro';
+import { authenticateStudioRequest } from '../../lib/studio/auth';
+import { getRuntimeEnv } from '../../lib/studio/env';
+import { listPlatformCapabilities } from '../../lib/studio/adapters';
+
+export const prerender = false;
+
+const env = await getRuntimeEnv();
+const session = await authenticateStudioRequest(Astro.request, env);
+if (!session.authenticated) {
+  return Astro.redirect('/studio/login/');
+}
+const capabilities = listPlatformCapabilities();
+---
+<StudioLayout title="Connected Accounts" session={session}>
+  <div style="display: grid; gap: 1.25rem;">
+    <div>
+      <p class="mono muted" style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 6px;">
+        Integrations
+      </p>
+      <h1 style="margin: 0 0 6px;">Connected Accounts</h1>
+      <p class="muted" style="margin: 0;">
+        Shows non-secret account connection status and token expiry metadata from Neon Postgres. Encrypted credentials are never returned to the browser.
+      </p>
+    </div>
+
+    <div class="card" style="overflow-x: auto; padding: 0;">
+      <table style="width: 100%; border-collapse: collapse; font-size: 0.88rem;">
+        <thead>
+          <tr style="text-align: left; border-bottom: 1px solid var(--border);">
+            <th style="padding: 0.75rem 1rem;">Platform</th>
+            <th style="padding: 0.75rem 1rem;">Account</th>
+            <th style="padding: 0.75rem 1rem;">Mode</th>
+            <th style="padding: 0.75rem 1rem;">Status</th>
+            <th style="padding: 0.75rem 1rem;">Token Expiry</th>
+          </tr>
+        </thead>
+        <tbody id="acct-tbody">
+          <tr><td colspan="5" style="padding: 1rem;" class="muted">Loading connected accounts…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card" style="display: grid; gap: 0.65rem;">
+      <h2 style="margin: 0; font-size: 1rem;">Platform Adapter Readiness</h2>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.6rem;">
+        {capabilities.map((c) => (
+          <div style="border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem;">
+            <div style="font-weight: 600;">{c.label}</div>
+            <div class="mono muted" style="font-size: 0.78rem;">
+              mode: {c.mode} &middot; live by default: {String(c.liveEnabledByDefault)}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  <script is:inline>
+    (function () {
+      var tbody = document.getElementById('acct-tbody');
+      if (!tbody) return;
+      fetch('/api/studio/accounts/list/')
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+        .then(function (res) {
+          tbody.innerHTML = '';
+          if (!res.ok || !res.d.ok) {
+            var trE = document.createElement('tr');
+            var tdE = document.createElement('td');
+            tdE.colSpan = 5;
+            tdE.style.padding = '1rem';
+            tdE.textContent = (res.d && res.d.error) || 'Unable to load accounts (check DAILYDEPLOY_DATABASE_URL).';
+            trE.appendChild(tdE);
+            tbody.appendChild(trE);
+            return;
+          }
+          var rows = Array.isArray(res.d.accounts) ? res.d.accounts : [];
+          if (rows.length === 0) {
+            var tr0 = document.createElement('tr');
+            var td0 = document.createElement('td');
+            td0.colSpan = 5;
+            td0.style.padding = '1rem';
+            td0.className = 'muted';
+            td0.textContent = 'No connected social accounts yet. Add accounts after website staging rehearsal passes.';
+            tr0.appendChild(td0);
+            tbody.appendChild(tr0);
+            return;
+          }
+          rows.forEach(function (a) {
+            var tr = document.createElement('tr');
+            tr.style.borderBottom = '1px solid var(--border)';
+            var expiry = a.token_expires_at ? new Date(a.token_expires_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—';
+            [a.platform, a.account_label, a.connection_mode, a.status, expiry].forEach(function (val) {
+              var td = document.createElement('td');
+              td.style.padding = '0.7rem 1rem';
+              td.textContent = String(val || '—');
+              tr.appendChild(td);
+            });
+            tbody.appendChild(tr);
+          });
+        })
+        .catch(function (err) {
+          tbody.innerHTML = '';
+          var trC = document.createElement('tr');
+          var tdC = document.createElement('td');
+          tdC.colSpan = 5;
+          tdC.style.padding = '1rem';
+          tdC.textContent = 'Error: ' + (err && err.message ? err.message : err);
+          trC.appendChild(tdC);
+          tbody.appendChild(trC);
+        });
+    })();
+  </script>
+</StudioLayout>
