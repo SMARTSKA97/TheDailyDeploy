@@ -44,8 +44,13 @@ jobs:
           NOTION_PARENT_PAGE_ID: ${{ secrets.NOTION_PARENT_PAGE_ID }}
           ALLOWED_MEDIA_HOSTS: ${{ vars.ALLOWED_MEDIA_HOSTS }}
           ENABLE_PRODUCTION_DEPLOY: ${{ vars.ENABLE_PRODUCTION_DEPLOY }}
+          SITE_URL: ${{ vars.SITE_URL }}
         run: |
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          IS_DRY_RUN="false"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            IS_DRY_RUN="true"
+          fi
+          if [ "$IS_DRY_RUN" = "true" ]; then
             node scripts/publish-sync.mjs --dry-run
           elif [ "${{ vars.ENABLE_PRODUCTION_DEPLOY }}" != "true" ]; then
             echo "Refusing non-dry-run publish when ENABLE_PRODUCTION_DEPLOY != 'true'."
@@ -66,32 +71,32 @@ jobs:
         run: npm run verify-deploy
 
       - name: Deploy to Cloudflare Static Assets
-        if: ${{ inputs.dry_run == false && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+        if: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx cf deploy --prebuilt
 
       - name: Verify live deployment
-        if: ${{ inputs.dry_run == false && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+        if: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
         run: node scripts/verify-deployment.mjs --url=${{ vars.SITE_URL }}
 
       - name: Confirm Notion Published status
-        if: ${{ success() && inputs.dry_run == false && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+        if: ${{ success() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_PUBLICATIONS_DB_ID: ${{ secrets.NOTION_PUBLICATIONS_DB_ID }}
         run: node scripts/confirm-deployment.mjs
 
       - name: Mark Notion Deploying rows Failed on error
-        if: ${{ failure() && inputs.dry_run == false }}
+        if: ${{ failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) }}
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_PUBLICATIONS_DB_ID: ${{ secrets.NOTION_PUBLICATIONS_DB_ID }}
         run: node scripts/confirm-deployment.mjs --failed
 
       - name: Persist updated manifest
-        if: ${{ success() && inputs.dry_run == false && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+        if: ${{ success() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
         run: |
           git config user.name "daily-deploy-bot"
           git config user.email "bot@thedailydeploy.com"

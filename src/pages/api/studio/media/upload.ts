@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { APIRoute } from 'astro';
-import { getStudioMediaBucket } from '../../../../lib/studio/env';
+import { getRuntimeEnv, getStudioMediaBucket } from '../../../../lib/studio/env';
 import { MAX_STUDIO_MEDIA_BYTES, validateStudioUpload } from '../../../../lib/studio/media-studio';
+import { registerMediaAssetInNotion } from '../../../../lib/studio/notion-creator';
 
 export const prerender = false;
 
@@ -76,6 +77,25 @@ export const POST: APIRoute = async ({ request }) => {
       }
     }
 
+    const registerNotion = String(form.get('registerNotion') || '') === 'true';
+    const altText = String(form.get('alt') || file.name || 'Uploaded image').trim();
+    const storyPageId = String(form.get('storyPageId') || '').trim() || null;
+    let notionMediaPageId: string | null = null;
+    let notionRegistrationError: string | null = null;
+
+    if (registerNotion) {
+      const env = await getRuntimeEnv();
+      const reg = await registerMediaAssetInNotion(
+        { name: file.name || fileId, alt: altText, sha256: check.sha256, storyPageId },
+        { env },
+      );
+      if (reg.ok && reg.pageId) {
+        notionMediaPageId = reg.pageId;
+      } else {
+        notionRegistrationError = reg.error || 'Failed to register asset in Notion Media Library';
+      }
+    }
+
     return new Response(
       JSON.stringify({
         ok: true,
@@ -84,6 +104,8 @@ export const POST: APIRoute = async ({ request }) => {
         deduplicated,
         storage,
         privateUrl: `/api/studio/media/file/${fileId}/`,
+        notionMediaPageId,
+        notionRegistrationError,
       }),
       { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } },
     );

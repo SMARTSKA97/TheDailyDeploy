@@ -28,3 +28,12 @@
   - `src/lib/studio/orchestrator.ts` (SHA-256 approval hash, lease guard, global pause switch, ambiguous reconciliation, exponential backoff)
   - `src/pages/api/studio/orchestrator/capabilities.ts` (auth-gated capability readout)
   - `tests/studio-orchestrator.test.mjs` (isolated synthetic tests)
+- **Stabilization Milestone (from commit `53756f3` review)**:
+  - Fixed `src/lib/studio/notion-creator.ts`: RFC-4122 UUID `Stable ID`, strictly database-specific payloads per `contract/databases.json` (`Notes` + `Backlog` for journals; no unsupported fields), removed publications-DB fallback, added `NOTION_PARENT_PAGE_ID` DB discovery, auto-linked companion `Content Calendar` `Entry` for website publications, idempotent `Stable ID` lookup, and `GET /pages/{id}` read-back verification.
+  - Fixed `src/pages/studio/new.astro`: Redirects to `editorUrl` (`/studio/editor/{pageId}/?kind=publication|journal|story|calendar`) and sends per-form `idempotencyKey`.
+  - Added versioned SQL migration `neon/migrations/002_studio_job_hardening.sql` (and synced `neon/studio.sql`) adding `destination_account_id`, `'social-post'`, `'dry-run'`, `schema_migrations`, and `publication_jobs_lease_idx`.
+  - Hardened `src/lib/studio/job-repo.ts`: single-CTE atomic `createPublicationJob`, `setGlobalPause`, `persistJobOutcome` (with lease-owner enforcement, no longer relying on sequential HTTP `batch()`), `reconcileInterruptedPublishingJobs`, `rescheduleJob`, `cancelJob`, expired `claimed` lease recovery in `claimDueJobs`, and full `destinationAccountId` + ordered `mediaBindings` preservation.
+  - Consolidated `src/lib/studio/zip.ts` to re-export canonical DEFLATE `src/lib/studio/zip-writer.ts`.
+  - Added `src/lib/studio/scheduled-worker.ts` (global pause check, interrupted-job reconciliation, atomic claim, authoritative Notion revalidation hook, lease-guarded outcome persistence; no AI dependency).
+  - Fixed `.github/workflows/publish.yml` conditions for `schedule` vs `workflow_dispatch` (keeping `schedule:` commented out until authorized).
+  - Added `tests/stabilization-milestone.test.mjs` (7 tests, total **76/76 passed**).

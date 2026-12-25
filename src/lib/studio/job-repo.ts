@@ -1,11 +1,80 @@
 import type { NeonDbClient } from '../traffic/db.ts';
 import type { DestinationId } from './adapters.ts';
-import type { PublicationJobRecord, PublicationReceiptRecord } from './orchestrator.ts';
+import type { MediaBinding, PublicationJobRecord, PublicationReceiptRecord } from './orchestrator.ts';
+
+export type JobContentKind =
+  | 'article'
+  | 'journal'
+  | 'tutorial'
+  | 'story'
+  | 'release-note'
+  | 'showcase'
+  | 'update'
+  | 'social-post';
+
+export interface CreateJobInput {
+  id: string;
+  idempotencyKey: string;
+  notionPageId: string;
+  contentKind: JobContentKind;
+  destination: DestinationId;
+  destinationAccountId?: string | null;
+  contentRevision: number;
+  approvedRevision: number | null;
+  approvalHash: string;
+  approvedBy: string | null;
+  synthetic: boolean;
+  dryRun: boolean;
+  scheduledAtUtc: string;
+  payload: PublicationJobRecord['payload'];
+  mediaBindings: MediaBinding[];
+  maxAttempts?: number;
+  status?: 'draft' | 'approved' | 'scheduled';
+}
+
+function mapJobRow(r: Record<string, any>): PublicationJobRecord {
+  const rawManifest = Array.isArray(r.media_manifest) ? r.media_manifest : [];
+  const mediaBindings: MediaBinding[] = rawManifest
+    .map((m: any) => {
+      if (m && typeof m === 'object' && typeof m.id === 'string' && typeof m.sha256 === 'string') {
+        return { id: m.id, sha256: m.sha256 };
+      }
+      return null;
+    })
+    .filter((m: MediaBinding | null): m is MediaBinding => m !== null);
+
+  const mediaIds = rawManifest.map((m: any) => (m && typeof m === 'object' ? String(m.id ?? '') : String(m))).filter(Boolean);
+
+  return {
+    id: r.id,
+    idempotencyKey: r.idempotency_key,
+    notionPageId: r.notion_page_id,
+    destination: r.destination as DestinationId,
+    destinationAccountId: r.destination_account_id ?? null,
+    contentRevision: Number(r.content_revision),
+    approvedRevision: r.approved_revision != null ? Number(r.approved_revision) : null,
+    approvalHash: r.approval_hash,
+    approvedBy: r.approved_by ?? null,
+    synthetic: Boolean(r.synthetic),
+    dryRun: Boolean(r.dry_run),
+    scheduledAtUtc: new Date(r.scheduled_at_utc).toISOString(),
+    payload: r.payload_snapshot,
+    mediaIds,
+    mediaBindings: mediaBindings.length > 0 ? mediaBindings : undefined,
+    status: r.status,
+    attempts: Number(r.attempts),
+    maxAttempts: Number(r.max_attempts),
+    nextRetryAtUtc: r.next_retry_at ? new Date(r.next_retry_at).toISOString() : null,
+    leaseOwner: r.lease_owner ?? null,
+    leaseExpiresAtUtc: r.lease_expires_at ? new Date(r.lease_expires_at).toISOString() : null,
+    lastError: r.last_error ?? null,
+  };
+}
 
 /**
  * Neon Postgres repository for durable Studio publishing jobs, receipts, global pause,
- * and audit trail. Uses atomic `FOR UPDATE SKIP LOCKED` claiming so overlapping workers
- * can never execute the same publication job twice.
+ * and audit trail. Uses atomic `FOR UPDATE SKIP LOCKED` claiming and single-statement
+ * CTE persistence so Neon HTTP requests remain transactionally consistent.
  */
 export async function isGlobalPauseEnabled(db: NeonDbClient): Promise<boolean> {
   const res = await db.query<{ value: unknown }>(
@@ -19,21 +88,101 @@ export async function setGlobalPause(
   paused: boolean,
   actor: string
 ): Promise<void> {
-  await db.batch([
-    {
-      text: `INSERT INTO dailydeploy.studio_settings (key, value, updated_by, updated_at)
-             VALUES ('global_pause', $1::jsonb, $2, now())
-             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-      params: [JSON.stringify(paused), actor],
-    },
-    {
-      text: `INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id, details)
-             VALUES ($1, 'set_global_pause', 'setting', 'global_pause', $2::jsonb)`,
-      params: [actor, JSON.stringify({ paused })],
-    },
-  ]);
+  await db.query(
+    `WITH upserted AS (
+       INSERT INTO dailydeploy.studio_settings (key, value, updated_by, updated_at)
+       VALUES ('global_pause', $1::jsonb, $2, now())
+       ON CONFLICT (key) DO UPDATE
+         SET value = EXCLUDED.value,
+             updated_by = EXCLUDED.updated_by,
+             updated_at = now()
+       RETURNING key
+     )
+     INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id, details)
+     SELECT $2, 'set_global_pause', 'setting', key, $3::jsonb FROM upserted`,
+    [JSON.stringify(paused), actor, JSON.stringify({ paused })]
+  );
 }
 
+/**
+ * Persists a new publication job idempotently (by `idempotency_key`) together with an audit row
+ * in a single atomic Postgres statement.
+ */
+export async function createPublicationJob(
+  db: NeonDbClient,
+  input: CreateJobInput,
+  actor: string
+): Promise<{ created: boolean; job: PublicationJobRecord | null }> {
+  if (input.synthetic) {
+    throw new Error('Refusing to enqueue synthetic record for publication');
+  }
+  const initialStatus = input.status ?? (input.approvedRevision === input.contentRevision && input.approvedBy ? 'scheduled' : 'draft');
+  const mediaManifest = input.mediaBindings.map((m) => ({ id: m.id, sha256: m.sha256 }));
+
+  const res = await db.query<Record<string, any>>(
+    `WITH inserted AS (
+       INSERT INTO dailydeploy.publication_jobs (
+         id, idempotency_key, notion_page_id, content_kind, destination, destination_account_id,
+         content_revision, approved_revision, approval_hash, approved_by, approved_at,
+         synthetic, dry_run, scheduled_at_utc, payload_snapshot, media_manifest,
+         status, max_attempts
+       ) VALUES (
+         $1, $2, $3, $4, $5, $6,
+         $7, $8, $9, $10, CASE WHEN $10 IS NOT NULL THEN now() ELSE NULL END,
+         $11, $12, $13, $14::jsonb, $15::jsonb,
+         $16, $17
+       )
+       ON CONFLICT (idempotency_key) DO NOTHING
+       RETURNING *
+     ),
+     audited AS (
+       INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id, details)
+       SELECT $18, 'job_created', 'publication_job', id::text,
+              jsonb_build_object('destination', destination, 'contentRevision', content_revision, 'dryRun', dry_run, 'status', status)
+       FROM inserted
+     )
+     SELECT * FROM inserted`,
+    [
+      input.id,
+      input.idempotencyKey,
+      input.notionPageId,
+      input.contentKind,
+      input.destination,
+      input.destinationAccountId ?? null,
+      input.contentRevision,
+      input.approvedRevision,
+      input.approvalHash,
+      input.approvedBy,
+      input.synthetic,
+      input.dryRun,
+      input.scheduledAtUtc,
+      JSON.stringify(input.payload),
+      JSON.stringify(mediaManifest),
+      initialStatus,
+      input.maxAttempts ?? 3,
+      actor,
+    ]
+  );
+
+  if (res.rows.length > 0) {
+    return { created: true, job: mapJobRow(res.rows[0]) };
+  }
+
+  const existing = await db.query<Record<string, any>>(
+    `SELECT * FROM dailydeploy.publication_jobs WHERE idempotency_key = $1 LIMIT 1`,
+    [input.idempotencyKey]
+  );
+  return {
+    created: false,
+    job: existing.rows[0] ? mapJobRow(existing.rows[0]) : null,
+  };
+}
+
+/**
+ * Claims due jobs atomically, recovering expired leases on `status = 'claimed'` jobs.
+ * Does NOT reclaim jobs stuck in `status = 'publishing'` — those must be moved to
+ * `reconciling` by `reconcileInterruptedPublishingJobs()` to avoid duplicate external writes.
+ */
 export async function claimDueJobs(
   db: NeonDbClient,
   workerId: string,
@@ -50,13 +199,15 @@ export async function claimDueJobs(
          updated_at = now()
      WHERE id IN (
        SELECT id FROM dailydeploy.publication_jobs
-       WHERE status = 'scheduled'
-         AND synthetic = false
+       WHERE synthetic = false
          AND approved_revision IS NOT NULL
          AND approved_revision = content_revision
          AND scheduled_at_utc <= now()
          AND (next_retry_at IS NULL OR next_retry_at <= now())
-         AND (lease_expires_at IS NULL OR lease_expires_at <= now())
+         AND (
+           (status = 'scheduled' AND (lease_expires_at IS NULL OR lease_expires_at <= now()))
+           OR (status = 'claimed' AND lease_expires_at <= now())
+         )
        ORDER BY scheduled_at_utc ASC
        LIMIT $3
        FOR UPDATE SKIP LOCKED
@@ -65,70 +216,94 @@ export async function claimDueJobs(
     [workerId, String(leaseSeconds), limit]
   );
 
-  return res.rows.map((r) => ({
-    id: r.id,
-    idempotencyKey: r.idempotency_key,
-    notionPageId: r.notion_page_id,
-    destination: r.destination as DestinationId,
-    contentRevision: Number(r.content_revision),
-    approvedRevision: r.approved_revision != null ? Number(r.approved_revision) : null,
-    approvalHash: r.approval_hash,
-    approvedBy: r.approved_by ?? null,
-    synthetic: Boolean(r.synthetic),
-    dryRun: Boolean(r.dry_run),
-    scheduledAtUtc: new Date(r.scheduled_at_utc).toISOString(),
-    payload: r.payload_snapshot,
-    mediaIds: Array.isArray(r.media_manifest) ? r.media_manifest.map((m: any) => String(m.id ?? m)) : [],
-    status: r.status,
-    attempts: Number(r.attempts),
-    maxAttempts: Number(r.max_attempts),
-    nextRetryAtUtc: r.next_retry_at ? new Date(r.next_retry_at).toISOString() : null,
-    leaseOwner: r.lease_owner ?? null,
-    leaseExpiresAtUtc: r.lease_expires_at ? new Date(r.lease_expires_at).toISOString() : null,
-    lastError: r.last_error ?? null,
-  }));
+  return res.rows.map(mapJobRow);
 }
 
+/**
+ * Moves jobs whose worker crashed mid-`publishing` (expired lease) into `reconciling`
+ * so an operator or reconciler verifies external state instead of blindly republishing.
+ */
+export async function reconcileInterruptedPublishingJobs(
+  db: NeonDbClient,
+  actor = 'system-reconciler'
+): Promise<PublicationJobRecord[]> {
+  const res = await db.query<Record<string, any>>(
+    `WITH flagged AS (
+       UPDATE dailydeploy.publication_jobs
+       SET status = 'reconciling',
+           lease_owner = NULL,
+           lease_expires_at = NULL,
+           last_error = COALESCE(last_error, '') || CASE WHEN COALESCE(last_error, '') = '' THEN '' ELSE ' | ' END
+                        || 'Worker lease expired during external publishing; moved to reconciling.',
+           updated_at = now()
+       WHERE status = 'publishing'
+         AND lease_expires_at IS NOT NULL
+         AND lease_expires_at <= now()
+       RETURNING *
+     ),
+     audited AS (
+       INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id, details)
+       SELECT $1, 'job_lease_expired_reconciling', 'publication_job', id::text,
+              jsonb_build_object('destination', destination, 'attempts', attempts)
+       FROM flagged
+     )
+     SELECT * FROM flagged`,
+    [actor]
+  );
+
+  return res.rows.map(mapJobRow);
+}
+
+/**
+ * Atomically persists job outcome, immutable receipt (if any), and audit entry in a
+ * single Postgres CTE statement while enforcing lease ownership (`lease_owner = expectedLeaseOwner`).
+ */
 export async function persistJobOutcome(
   db: NeonDbClient,
   job: PublicationJobRecord,
   receipt: PublicationReceiptRecord | undefined,
-  actor: string
-): Promise<void> {
-  const statements: Array<{ text: string; params: unknown[] }> = [
-    {
-      text: `UPDATE dailydeploy.publication_jobs
-             SET status = $2,
-                 attempts = $3,
-                 next_retry_at = $4,
-                 lease_owner = NULL,
-                 lease_expires_at = NULL,
-                 last_error = $5,
-                 updated_at = now()
-             WHERE id = $1`,
-      params: [job.id, job.status, job.attempts, job.nextRetryAtUtc, job.lastError],
-    },
-    {
-      text: `INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id, details)
-             VALUES ($1, $2, 'publication_job', $3, $4::jsonb)`,
-      params: [
-        actor,
-        `job_${job.status}`,
-        job.id,
-        JSON.stringify({ destination: job.destination, dryRun: job.dryRun, attempts: job.attempts, error: job.lastError }),
-      ],
-    },
-  ];
+  actor: string,
+  expectedLeaseOwner?: string
+): Promise<{ persisted: boolean; conflict?: boolean }> {
+  const owner = expectedLeaseOwner ?? job.leaseOwner ?? actor;
 
   if (receipt) {
-    statements.push({
-      text: `INSERT INTO dailydeploy.publication_receipts
-             (id, job_id, destination, external_post_id, external_url, content_revision, approval_hash, dry_run, outcome, published_at_utc)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-             ON CONFLICT (job_id) DO NOTHING`,
-      params: [
+    const res = await db.query<{ id: string }>(
+      `WITH updated AS (
+         UPDATE dailydeploy.publication_jobs
+         SET status = $2,
+             attempts = $3,
+             next_retry_at = $4,
+             lease_owner = NULL,
+             lease_expires_at = NULL,
+             last_error = $5,
+             updated_at = now()
+         WHERE id = $1
+           AND (lease_owner = $6 OR lease_owner IS NULL)
+         RETURNING id
+       ),
+       inserted_receipt AS (
+         INSERT INTO dailydeploy.publication_receipts
+         (id, job_id, destination, external_post_id, external_url, content_revision, approval_hash, dry_run, outcome, published_at_utc)
+         SELECT $7, $1, $8, $9, $10, $11, $12, $13, $14, $15
+         FROM updated
+         ON CONFLICT (job_id) DO NOTHING
+         RETURNING id
+       ),
+       audited AS (
+         INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id, details)
+         SELECT $16, $17, 'publication_job', id::text, $18::jsonb
+         FROM updated
+       )
+       SELECT id FROM updated`,
+      [
+        job.id,
+        job.status,
+        job.attempts,
+        job.nextRetryAtUtc,
+        job.lastError,
+        owner,
         receipt.id,
-        receipt.jobId,
         receipt.destination,
         receipt.externalPostId,
         receipt.externalUrl,
@@ -137,11 +312,85 @@ export async function persistJobOutcome(
         receipt.dryRun,
         receipt.outcome,
         receipt.publishedAtUtc,
-      ],
-    });
+        actor,
+        `job_${job.status}`,
+        JSON.stringify({ destination: job.destination, dryRun: job.dryRun, attempts: job.attempts, error: job.lastError }),
+      ]
+    );
+    if (res.rowCount === 0 && res.rows.length === 0) {
+      return { persisted: false, conflict: true };
+    }
+    return { persisted: true };
   }
 
-  await db.batch(statements);
+  const res = await db.query<{ id: string }>(
+    `WITH updated AS (
+       UPDATE dailydeploy.publication_jobs
+       SET status = $2,
+           attempts = $3,
+           next_retry_at = $4,
+           lease_owner = NULL,
+           lease_expires_at = NULL,
+           last_error = $5,
+           updated_at = now()
+       WHERE id = $1
+         AND (lease_owner = $6 OR lease_owner IS NULL)
+       RETURNING id
+     ),
+     audited AS (
+       INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id, details)
+       SELECT $7, $8, 'publication_job', id::text, $9::jsonb
+       FROM updated
+     )
+     SELECT id FROM updated`,
+    [
+      job.id,
+      job.status,
+      job.attempts,
+      job.nextRetryAtUtc,
+      job.lastError,
+      owner,
+      actor,
+      `job_${job.status}`,
+      JSON.stringify({ destination: job.destination, dryRun: job.dryRun, attempts: job.attempts, error: job.lastError }),
+    ]
+  );
+
+  if (res.rowCount === 0 && res.rows.length === 0) {
+    return { persisted: false, conflict: true };
+  }
+  return { persisted: true };
+}
+
+export async function rescheduleJob(
+  db: NeonDbClient,
+  jobId: string,
+  newScheduledAtUtc: string,
+  newApprovalHash: string,
+  actor: string
+): Promise<boolean> {
+  const res = await db.query<{ id: string }>(
+    `WITH updated AS (
+       UPDATE dailydeploy.publication_jobs
+       SET scheduled_at_utc = $2,
+           approval_hash = $3,
+           next_retry_at = NULL,
+           lease_owner = NULL,
+           lease_expires_at = NULL,
+           updated_at = now()
+       WHERE id = $1 AND status IN ('draft', 'approved', 'scheduled')
+       RETURNING id
+     ),
+     audited AS (
+       INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id, details)
+       SELECT $4, 'job_rescheduled', 'publication_job', id::text,
+              jsonb_build_object('scheduledAtUtc', $2)
+       FROM updated
+     )
+     SELECT id FROM updated`,
+    [jobId, newScheduledAtUtc, newApprovalHash, actor]
+  );
+  return res.rowCount > 0 || res.rows.length > 0;
 }
 
 export async function cancelJob(
@@ -149,19 +398,19 @@ export async function cancelJob(
   jobId: string,
   actor: string
 ): Promise<boolean> {
-  const res = await db.query(
-    `UPDATE dailydeploy.publication_jobs
-     SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL, updated_at = now()
-     WHERE id = $1 AND status IN ('draft', 'approved', 'scheduled')`,
-    [jobId]
+  const res = await db.query<{ id: string }>(
+    `WITH updated AS (
+       UPDATE dailydeploy.publication_jobs
+       SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL, updated_at = now()
+       WHERE id = $1 AND status IN ('draft', 'approved', 'scheduled')
+       RETURNING id
+     ),
+     audited AS (
+       INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id)
+       SELECT $2, 'job_cancelled', 'publication_job', id::text FROM updated
+     )
+     SELECT id FROM updated`,
+    [jobId, actor]
   );
-  if (res.rowCount > 0) {
-    await db.query(
-      `INSERT INTO dailydeploy.studio_audit_log (actor, action, target_type, target_id)
-       VALUES ($1, 'job_cancelled', 'publication_job', $2)`,
-      [actor, jobId]
-    );
-    return true;
-  }
-  return false;
+  return res.rowCount > 0 || res.rows.length > 0;
 }

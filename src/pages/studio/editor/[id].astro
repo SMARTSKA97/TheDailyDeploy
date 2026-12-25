@@ -134,6 +134,22 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
             <textarea id="ed-notes" name="notes" rows="4" class="search-input" style="width: 100%;">{record.notes || ''}</textarea>
           </div>
         )}
+
+        <div style="border-top: 1px solid var(--border); padding-top: 1rem; display: grid; gap: 0.65rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+            <span class="mono" style="font-size: 0.85rem;">Upload Screenshot / Inline Image</span>
+            <span id="upload-status" class="mono muted" style="font-size: 0.8rem;"></span>
+          </div>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+            <input id="ed-media-file" type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/svg+xml" class="search-input" />
+            <input id="ed-media-alt" type="text" placeholder="Alt text (required for clearance)" class="search-input" style="min-width: 220px; flex: 1;" />
+            <label class="mono muted" style="display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem;">
+              <input id="ed-media-register" type="checkbox" checked /> Register in Notion
+            </label>
+            <button type="button" id="ed-media-upload-btn" class="btn">Upload &amp; Insert</button>
+          </div>
+          <div id="ed-media-list" style="display: flex; gap: 0.5rem; flex-wrap: wrap;"></div>
+        </div>
       </div>
 
       <details class="card">
@@ -253,6 +269,70 @@ const dueInputVal = record?.dueAt ? record.dueAt.slice(0, 16) : '';
         if (reloadBtn) reloadBtn.addEventListener('click', function () { dirty = false; window.location.reload(); });
         var forceBtn = document.getElementById('force-save-btn');
         if (forceBtn) forceBtn.addEventListener('click', function () { submitWrite(true); });
+
+        var uploadBtn = document.getElementById('ed-media-upload-btn');
+        var fileInput = document.getElementById('ed-media-file');
+        var altInput = document.getElementById('ed-media-alt');
+        var regInput = document.getElementById('ed-media-register');
+        var uploadStatus = document.getElementById('upload-status');
+        var mediaList = document.getElementById('ed-media-list');
+
+        if (uploadBtn && fileInput) {
+          uploadBtn.addEventListener('click', async function () {
+            var file = fileInput.files && fileInput.files[0];
+            if (!file) {
+              if (uploadStatus) uploadStatus.textContent = 'Select an image file first.';
+              return;
+            }
+            var alt = (altInput && altInput.value.trim()) || file.name.replace(/\.[^.]+$/, '');
+            uploadBtn.disabled = true;
+            if (uploadStatus) uploadStatus.textContent = 'Uploading image...';
+            try {
+              var fd = new FormData();
+              fd.append('file', file);
+              fd.append('alt', alt);
+              fd.append('registerNotion', regInput && regInput.checked ? 'true' : 'false');
+              var res = await fetch('/api/studio/media/upload/', {
+                method: 'POST',
+                headers: { 'X-Studio-CSRF': csrfToken },
+                body: fd,
+              });
+              var data = await res.json();
+              if (!res.ok || !data.ok) throw new Error(data.error || 'Upload failed');
+
+              if (mdEl) {
+                var snippet = '\n![' + alt + '](' + data.privateUrl + ')\n';
+                var start = typeof mdEl.selectionStart === 'number' ? mdEl.selectionStart : mdEl.value.length;
+                mdEl.value = mdEl.value.slice(0, start) + snippet + mdEl.value.slice(start);
+                dirty = true;
+                if (saveStatus) saveStatus.textContent = 'Unsaved changes';
+                updateMetrics();
+              }
+              if (mediaList) {
+                var chip = document.createElement('div');
+                chip.className = 'mono';
+                chip.style.cssText = 'font-size:0.76rem;padding:4px 8px;border:1px solid var(--border);border-radius:6px;display:inline-flex;align-items:center;gap:6px;';
+                var img = document.createElement('img');
+                img.src = data.privateUrl;
+                img.alt = alt;
+                img.style.cssText = 'width:28px;height:28px;object-fit:cover;border-radius:4px;';
+                chip.appendChild(img);
+                var label = document.createElement('span');
+                label.textContent = data.fileId + ' (' + data.storage + ')' + (data.notionMediaPageId ? ' · Notion ✓' : '');
+                chip.appendChild(label);
+                mediaList.appendChild(chip);
+              }
+              var msg = 'Uploaded ' + data.fileId + (data.deduplicated ? ' (deduplicated)' : '');
+              if (data.notionRegistrationError) msg += ' · Notion warning: ' + data.notionRegistrationError;
+              if (uploadStatus) uploadStatus.textContent = msg;
+              fileInput.value = '';
+            } catch (err) {
+              if (uploadStatus) uploadStatus.textContent = 'Error: ' + (err && err.message ? err.message : 'Upload failed');
+            } finally {
+              uploadBtn.disabled = false;
+            }
+          });
+        }
       })();
     </script>
   )}

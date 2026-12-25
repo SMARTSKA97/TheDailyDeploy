@@ -7,11 +7,21 @@
   - Durable Neon Postgres migration: [neon/studio.sql](neon/studio.sql) (`studio_settings`, `platform_accounts`, `publication_jobs`, `publication_receipts`, `platform_metrics`, `studio_audit_log`)
   - AES-256-GCM credential encryption: `src/lib/studio/credentials.ts`
   - Replaceable platform adapters (6 automated dry-run safe + 3 manual queue for Instagram/Hashnode/Reddit): `src/lib/studio/adapters.ts`
-  - Manual content creation: `src/lib/studio/notion-creator.ts`, `POST /api/studio/content/create/`, `/studio/new/` (Draft, `Revision = 1`, `Public Approval = false`, `Synthetic = false`)
-  - Neon job repository (`FOR UPDATE SKIP LOCKED` atomic claim, transactional receipts, global pause): `src/lib/studio/job-repo.ts`
+  - Manual content creation: `src/lib/studio/notion-creator.ts`, `POST /api/studio/content/create/`, `/studio/new/` (UUID `Stable ID`, database-specific payloads per `contract/databases.json`, no fallback routing, `NOTION_PARENT_PAGE_ID` discovery, companion `Content Calendar` `Entry` linking, idempotency lookup, read-back verification, `?kind=` editor redirects)
+  - Versioned SQL migration: [neon/migrations/002_studio_job_hardening.sql](neon/migrations/002_studio_job_hardening.sql) (adds `destination_account_id`, `'social-post'`, `'dry-run'`, `schema_migrations`, and lease recovery index)
+  - Neon job repository (`FOR UPDATE SKIP LOCKED` atomic claim + expired `claimed` lease recovery, separate `reconcileInterruptedPublishingJobs`, single-CTE atomic `persistJobOutcome` with lease ownership enforcement, `createPublicationJob`, `rescheduleJob`, `cancelJob`, full `destinationAccountId` and ordered `mediaBindings` round-tripping): `src/lib/studio/job-repo.ts`
+  - Scheduled worker orchestrator (with authoritative Notion revalidation hook, no AI dependency): `src/lib/studio/scheduled-worker.ts`
+  - Consolidated ZIP exporter: `src/lib/studio/zip.ts` re-exports canonical DEFLATE `src/lib/studio/zip-writer.ts`
+  - GitHub Actions publish workflow: `.github/workflows/publish.yml` conditions updated for `schedule` and `workflow_dispatch` (`schedule:` stays disabled until authorized)
   - Approval-bound job orchestrator (due-time & retry-time enforcement, ordered media hash binding, `'dry-run'` separated from `'published'`, atomic lease, global pause switch, ambiguous reconciliation, bounded retries/backoff, UTC storage / `Asia/Kolkata` display): `src/lib/studio/orchestrator.ts`
   - Capabilities API (Studio-auth protected): `GET /api/studio/orchestrator/capabilities/`
   - All production external publishing remains **disabled by default (`dryRun: true`)**.
+
+## Remaining Work Before Unattended Publishing
+- Live staging verification against real Notion, Neon Postgres (applying `002_studio_job_hardening.sql`), and Cloudflare Worker + R2 bucket bindings.
+- Cloudflare `scheduled()` cron entrypoint wiring calling `runScheduledPublishingCycle` + live website deploy trigger.
+- Integrated screenshot/image upload directly inside the content editor with R2 binding and automatic Notion Media Library registration.
+- Social publishing adapters remain intentionally disabled until the website workflow is proven end to end in staging.
 
 ## Local Usage
 Run `npm run dev:preview` and open:

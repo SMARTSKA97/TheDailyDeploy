@@ -1,0 +1,570 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildNotionCreatePayload,
+  buildEditorRedirectUrl,
+  createManualContentInNotion,
+  isValidUuid,
+  registerMediaAssetInNotion,
+} from '../src/lib/studio/notion-creator.ts';
+import { revalidateJobAgainstNotion } from '../src/lib/studio/notion-revalidator.ts';
+import { createGitHubDispatchWebsiteAdapter } from '../src/lib/studio/github-dispatch-adapter.ts';
+import {
+  claimDueJobs,
+  createPublicationJob,
+  persistJobOutcome,
+  reconcileInterruptedPublishingJobs,
+} from '../src/lib/studio/job-repo.ts';
+import { runScheduledPublishingCycle } from '../src/lib/studio/scheduled-worker.ts';
+import { computeApprovalHash } from '../src/lib/studio/orchestrator.ts';
+import { buildZipArchive as zipFromLegacy, readZipEntries } from '../src/lib/studio/zip.ts';
+import { buildZipArchive as zipFromCanonical } from '../src/lib/studio/zip-writer.ts';
+
+const DB_PUB = '11111111-1111-4111-8111-111111111111';
+const DB_CAL = '22222222-2222-4222-8222-222222222222';
+const DB_JRN = '33333333-3333-4333-8333-333333333333';
+const DB_STY = '44444444-4444-4444-8444-444444444444';
+
+test('notion-creator generates RFC-4122 UUID Stable IDs and correct editor redirect URLs', () => {
+  const built = buildNotionCreatePayload(DB_PUB, {
+    kind: 'article',
+    title: 'Atomic Publishing Test',
+    markdown: '## Problem\nTest body',
+  });
+  assert.equal(built.ok, true);
+  assert.equal(isValidUuid(built.stableId), true, `Expected UUID Stable ID, got ${built.stableId}`);
+  assert.equal(built.editorKind, 'publication');
+  assert.equal(
+    buildEditorRedirectUrl('abc-123', 'article'),
+    '/studio/editor/abc-123/?kind=publication'
+  );
+  assert.equal(
+    buildEditorRedirectUrl('abc-123', 'journal'),
+    '/studio/editor/abc-123/?kind=journal'
+  );
+  assert.equal(
+    buildEditorRedirectUrl('abc-123', 'story'),
+    '/studio/editor/abc-123/?kind=story'
+  );
+  assert.equal(
+    buildEditorRedirectUrl('abc-123', 'social-post'),
+    '/studio/editor/abc-123/?kind=calendar'
+  );
+});
+
+test('notion-creator builds strictly database-specific payloads matching contract/databases.json', () => {
+  const jrn = buildNotionCreatePayload(DB_JRN, {
+    kind: 'journal',
+    title: 'Shipped lease recovery',
+    markdown: 'Notes about recovery',
+    projectPageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  });
+  assert.equal(jrn.ok, true);
+  const jp = jrn.body.properties;
+  assert.ok(jp.Notes, 'Journal must use Notes property');
+  assert.equal(jp.Markdown, undefined, 'Journal must NOT send Markdown property');
+  assert.equal(jp.Slug, undefined);
+  assert.equal(jp['Public Approval'], undefined);
+  assert.equal(jp.Status.select.name, 'Backlog');
+  assert.deepEqual(jp.Project.relation, [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }]);
+
+  const sty = buildNotionCreatePayload(DB_STY, {
+    kind: 'story',
+    title: 'Zero-downtime migration story',
+    markdown: 'Story markdown',
+    journalPageId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  });
+  assert.equal(sty.ok, true);
+  const sp = sty.body.properties;
+  assert.ok(sp.Markdown);
+  assert.equal(sp.Slug, undefined);
+  assert.equal(sp['Public Approval'], undefined);
+  assert.equal(sp.Due, undefined);
+  assert.equal(sp.Developed, undefined);
+  assert.equal(sp.Status.select.name, 'Draft');
+  assert.deepEqual(sp.Journal.relation, [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }]);
+
+  const soc = buildNotionCreatePayload(DB_CAL, {
+    kind: 'social-post',
+    title: 'LinkedIn update',
+    markdown: 'Post text',
+    platform: 'LinkedIn',
+  });
+  assert.equal(soc.ok, true);
+  const cp = soc.body.properties;
+  assert.equal(cp.Platform.select.name, 'LinkedIn');
+  assert.equal(cp.Slug, undefined, 'Content Calendar must NOT send Slug');
+  assert.equal(cp.Developed, undefined, 'Content Calendar must NOT send Developed');
+  assert.equal(cp['Public Approval'].checkbox, false);
+
+  const missingPlatform = buildNotionCreatePayload(DB_CAL, {
+    kind: 'social-post',
+    title: 'Missing platform',
+    markdown: 'Post text',
+  });
+  assert.equal(missingPlatform.ok, false);
+});
+
+test('createManualContentInNotion refuses fallback to publications DB when journal/story DB is missing', async () => {
+  const res = await createManualContentInNotion(
+    { kind: 'journal', title: 'No DB', markdown: 'body' },
+    {
+      env: {
+        NODE_ENV: 'production',
+        NOTION_TOKEN: 'secret_test_token',
+        NOTION_PUBLICATIONS_DB_ID: DB_PUB,
+      },
+      fetchImpl: async () => {
+        throw new Error('Should not have called Notion API');
+      },
+    }
+  );
+  assert.equal(res.ok, false);
+  assert.equal(res.statusCode, 500);
+  assert.match(res.error, /Development Journal/);
+});
+
+test('createManualContentInNotion discovers DBs, links Content Calendar Entry, verifies read-back, and deduplicates retries', async () => {
+  const calls = [];
+  const createdCalId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const createdPubId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  let existsByStableId = false;
+
+  const mockFetch = async (url, init = {}) => {
+    const u = String(url);
+    calls.push({ method: init.method || 'GET', url: u, body: init.body ? JSON.parse(init.body) : undefined });
+
+    if (u.includes('/blocks/parent-1/children')) {
+      return new Response(
+        JSON.stringify({
+          results: [
+            { type: 'child_database', id: DB_PUB, child_database: { title: 'Daily Deploy Publications' } },
+            { type: 'child_database', id: DB_CAL, child_database: { title: 'Content Calendar' } },
+          ],
+          has_more: false,
+        }),
+        { status: 200 }
+      );
+    }
+    if (u.includes(`/databases/${DB_PUB}/query`)) {
+      return new Response(
+        JSON.stringify({ results: existsByStableId ? [{ id: createdPubId }] : [] }),
+        { status: 200 }
+      );
+    }
+    if (u.endsWith('/pages') && init.method === 'POST') {
+      const parsed = JSON.parse(init.body);
+      if (parsed.parent.database_id === DB_CAL) {
+        return new Response(JSON.stringify({ id: createdCalId }), { status: 200 });
+      }
+      if (parsed.parent.database_id === DB_PUB) {
+        existsByStableId = true;
+        return new Response(JSON.stringify({ id: createdPubId }), { status: 200 });
+      }
+    }
+    if (u.endsWith(`/pages/${createdPubId}`) && init.method === 'GET') {
+      return new Response(JSON.stringify({ id: createdPubId }), { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  const idemKey = '55555555-5555-4555-8555-555555555555';
+  const env = {
+    NODE_ENV: 'production',
+    NOTION_TOKEN: 'secret_test_token',
+    NOTION_PARENT_PAGE_ID: 'parent-1',
+  };
+
+  const first = await createManualContentInNotion(
+    { kind: 'article', title: 'My First Manual Article', markdown: 'Hello world', idempotencyKey: idemKey },
+    { env, fetchImpl: mockFetch }
+  );
+  assert.equal(first.ok, true);
+  assert.equal(first.statusCode, 201);
+  assert.equal(first.stableId, idemKey);
+  assert.equal(first.calendarEntryPageId, createdCalId);
+  assert.equal(first.verified, true);
+  assert.equal(first.editorUrl, `/studio/editor/${createdPubId}/?kind=publication`);
+
+  const pubCreateCall = calls.find((c) => c.method === 'POST' && c.url.endsWith('/pages') && c.body.parent.database_id === DB_PUB);
+  assert.deepEqual(pubCreateCall.body.properties.Entry.relation, [{ id: createdCalId }]);
+
+  const second = await createManualContentInNotion(
+    { kind: 'article', title: 'My First Manual Article', markdown: 'Hello world', idempotencyKey: idemKey },
+    { env, fetchImpl: mockFetch }
+  );
+  assert.equal(second.ok, true);
+  assert.equal(second.deduplicated, true);
+  assert.equal(second.pageId, createdPubId);
+});
+
+test('job-repo recovers expired claimed leases, separates interrupted publishing, preserves bindings, and enforces lease ownership atomically', async () => {
+  const queries = [];
+  const fakeDb = {
+    async query(text, params = []) {
+      queries.push({ text, params });
+      if (text.includes('studio_settings')) {
+        return { rows: [{ value: false }], rowCount: 1 };
+      }
+      if (text.includes("SET status = 'reconciling'")) {
+        return {
+          rows: [
+            {
+              id: 'job-int-1',
+              idempotency_key: 'idem-int',
+              notion_page_id: 'page-int',
+              destination: 'daily-deploy',
+              destination_account_id: 'acct-1',
+              content_revision: 2,
+              approved_revision: 2,
+              approval_hash: 'h',
+              approved_by: 'admin',
+              synthetic: false,
+              dry_run: true,
+              scheduled_at_utc: '2026-12-25T00:00:00.000Z',
+              payload_snapshot: { notionPageId: 'page-int', contentRevision: 2, title: 'T', slug: 't', markdown: 'M' },
+              media_manifest: [{ id: 'm1', sha256: 'abc123' }],
+              status: 'reconciling',
+              attempts: 1,
+              max_attempts: 3,
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (text.includes("SET status = 'claimed'")) {
+        assert.match(text, /status = 'claimed' AND lease_expires_at <= now\(\)/, 'claimDueJobs must recover expired claimed leases');
+        return {
+          rows: [
+            {
+              id: 'job-1',
+              idempotency_key: 'idem-1',
+              notion_page_id: 'page-1',
+              destination: 'daily-deploy',
+              destination_account_id: 'acct-site-1',
+              content_revision: 1,
+              approved_revision: 1,
+              approval_hash: 'hash-1',
+              approved_by: 'admin@example.com',
+              synthetic: false,
+              dry_run: true,
+              scheduled_at_utc: '2026-12-25T00:00:00.000Z',
+              payload_snapshot: { notionPageId: 'page-1', contentRevision: 1, title: 'T', slug: 't', markdown: 'M' },
+              media_manifest: [
+                { id: 'img-1', sha256: 'sha-1' },
+                { id: 'img-2', sha256: 'sha-2' },
+              ],
+              status: 'claimed',
+              attempts: 0,
+              max_attempts: 3,
+              lease_owner: 'worker-a',
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (text.includes('WITH updated AS')) {
+        // Simulate lost lease conflict
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+    async batch() {
+      throw new Error('job-repo must NOT rely on sequential HTTP batch() for transactional persistence');
+    },
+  };
+
+  const reconciled = await reconcileInterruptedPublishingJobs(fakeDb, 'worker-a');
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].status, 'reconciling');
+
+  const claimed = await claimDueJobs(fakeDb, 'worker-a');
+  assert.equal(claimed.length, 1);
+  assert.equal(claimed[0].destinationAccountId, 'acct-site-1');
+  assert.deepEqual(claimed[0].mediaBindings, [
+    { id: 'img-1', sha256: 'sha-1' },
+    { id: 'img-2', sha256: 'sha-2' },
+  ]);
+
+  const outcome = await persistJobOutcome(
+    fakeDb,
+    claimed[0],
+    {
+      id: 'rec-1',
+      jobId: 'job-1',
+      destination: 'daily-deploy',
+      externalPostId: 'dry-1',
+      externalUrl: 'https://example.invalid/dry-1',
+      contentRevision: 1,
+      approvalHash: 'hash-1',
+      dryRun: true,
+      outcome: 'dry-run',
+      publishedAtUtc: '2026-12-25T00:05:00.000Z',
+    },
+    'worker-a',
+    'worker-a'
+  );
+  assert.equal(outcome.persisted, false);
+  assert.equal(outcome.conflict, true);
+
+  await assert.rejects(
+    () =>
+      createPublicationJob(
+        fakeDb,
+        {
+          id: 'job-syn',
+          idempotencyKey: 'syn-1',
+          notionPageId: 'p',
+          contentKind: 'article',
+          destination: 'daily-deploy',
+          contentRevision: 1,
+          approvedRevision: 1,
+          approvalHash: 'h',
+          approvedBy: 'a',
+          synthetic: true,
+          dryRun: true,
+          scheduledAtUtc: '2026-12-25T00:00:00.000Z',
+          payload: { notionPageId: 'p', contentRevision: 1, title: 'T', slug: 't', markdown: 'M' },
+          mediaBindings: [],
+        },
+        'worker-a'
+      ),
+    /synthetic/i
+  );
+});
+
+test('runScheduledPublishingCycle revalidates Notion state and records dry-run atomically', async () => {
+  const scheduledAtUtc = '2026-12-25T00:00:00.000Z';
+  const mediaBindings = [{ id: 'm-1', sha256: 'deadbeef' }];
+  const approvalHash = computeApprovalHash({
+    notionPageId: 'page-ok',
+    contentRevision: 3,
+    destination: 'daily-deploy',
+    destinationAccountId: 'site-main',
+    scheduledAtUtc,
+    title: 'Verified Post',
+    markdown: 'Content body',
+    mediaIds: ['m-1'],
+    mediaBindings,
+  });
+
+  const persistedOutcomes = [];
+  const fakeDb = {
+    async query(text, params = []) {
+      if (text.includes('studio_settings')) return { rows: [{ value: false }], rowCount: 1 };
+      if (text.includes("SET status = 'reconciling'")) return { rows: [], rowCount: 0 };
+      if (text.includes("SET status = 'claimed'")) {
+        return {
+          rows: [
+            {
+              id: 'job-ok',
+              idempotency_key: 'idem-ok',
+              notion_page_id: 'page-ok',
+              destination: 'daily-deploy',
+              destination_account_id: 'site-main',
+              content_revision: 3,
+              approved_revision: 3,
+              approval_hash: approvalHash,
+              approved_by: 'owner',
+              synthetic: false,
+              dry_run: true,
+              scheduled_at_utc: scheduledAtUtc,
+              payload_snapshot: {
+                notionPageId: 'page-ok',
+                contentRevision: 3,
+                title: 'Verified Post',
+                slug: 'verified-post',
+                markdown: 'Content body',
+              },
+              media_manifest: mediaBindings,
+              status: 'claimed',
+              attempts: 0,
+              max_attempts: 3,
+              lease_owner: 'worker-1',
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (text.includes('WITH updated AS')) {
+        persistedOutcomes.push({ text, params });
+        return { rows: [{ id: params[0] }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+    async batch() {
+      throw new Error('batch() must not be called');
+    },
+  };
+
+  const dryCycle = await runScheduledPublishingCycle(fakeDb, {
+    workerId: 'worker-1',
+    now: new Date('2026-12-25T01:00:00.000Z'),
+    revalidateNotion: async () => ({ ok: true }),
+  });
+  assert.equal(dryCycle.paused, false);
+  assert.equal(dryCycle.claimedCount, 1);
+  assert.equal(dryCycle.dryRunCount, 1);
+  assert.equal(dryCycle.publishedCount, 0);
+  assert.equal(persistedOutcomes.length, 1);
+  assert.equal(persistedOutcomes[0].params.length, 18, 'Receipt CTE must bind exactly 18 params');
+  assert.equal(persistedOutcomes[0].params[1], 'dry-run');
+
+  const blockedCycle = await runScheduledPublishingCycle(fakeDb, {
+    workerId: 'worker-1',
+    now: new Date('2026-12-25T01:00:00.000Z'),
+    revalidateNotion: async () => ({ ok: false, reason: 'Revision changed in Notion' }),
+  });
+  assert.equal(blockedCycle.failedCount, 1);
+  assert.equal(blockedCycle.dryRunCount, 0);
+  assert.match(blockedCycle.errors[0].error, /Revision changed/);
+});
+
+test('zip.ts is consolidated to re-export canonical DEFLATE zip-writer.ts', () => {
+  assert.equal(zipFromLegacy, zipFromCanonical);
+  const buf = zipFromLegacy([{ name: 'hello.txt', data: 'world' }]);
+  const entries = readZipEntries(buf);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].name, 'hello.txt');
+  assert.equal(entries[0].data.toString('utf8'), 'world');
+});
+
+test('revalidateJobAgainstNotion verifies approval, revision, synthetic, and status before publishing', async () => {
+  const baseJob = {
+    id: 'job-rv',
+    idempotencyKey: 'idem-rv',
+    notionPageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    destination: 'daily-deploy',
+    contentRevision: 2,
+    approvedRevision: 2,
+    approvalHash: 'h',
+    approvedBy: 'admin',
+    synthetic: false,
+    dryRun: true,
+    scheduledAtUtc: '2026-12-25T00:00:00.000Z',
+    payload: { notionPageId: 'a', contentRevision: 2, title: 'T', slug: 't', markdown: 'M' },
+    mediaIds: [],
+    status: 'claimed',
+    attempts: 0,
+    maxAttempts: 3,
+    nextRetryAtUtc: null,
+    leaseOwner: 'w',
+    leaseExpiresAtUtc: null,
+    lastError: null,
+  };
+  const env = { NODE_ENV: 'production', NOTION_TOKEN: 'secret_test_token' };
+
+  const okRes = await revalidateJobAgainstNotion(baseJob, {
+    env,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          archived: false,
+          properties: {
+            Synthetic: { checkbox: false },
+            'Public Approval': { checkbox: true },
+            Revision: { number: 2 },
+            'Approved Revision': { number: 2 },
+            Status: { select: { name: 'Available to Deploy' } },
+            Name: { title: [{ plain_text: 'Valid Post' }] },
+            Slug: { rich_text: [{ plain_text: 'valid-post' }] },
+            Markdown: { rich_text: [{ plain_text: 'Body text' }] },
+          },
+        }),
+        { status: 200 }
+      ),
+  });
+  assert.equal(okRes.ok, true);
+
+  const driftedRes = await revalidateJobAgainstNotion(baseJob, {
+    env,
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          archived: false,
+          properties: {
+            Synthetic: { checkbox: false },
+            'Public Approval': { checkbox: true },
+            Revision: { number: 3 },
+            'Approved Revision': { number: 2 },
+            Status: { select: { name: 'Draft' } },
+          },
+        }),
+        { status: 200 }
+      ),
+  });
+  assert.equal(driftedRes.ok, false);
+  assert.match(driftedRes.reason, /Revision drift/);
+});
+
+test('registerMediaAssetInNotion creates Private Media Library row with UUID Stable ID', async () => {
+  let capturedBody;
+  const res = await registerMediaAssetInNotion(
+    {
+      name: 'dashboard-screenshot.png',
+      alt: 'Studio dashboard screenshot',
+      storyPageId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    },
+    {
+      env: {
+        NODE_ENV: 'production',
+        NOTION_TOKEN: 'secret_test_token',
+        NOTION_MEDIA_DB_ID: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      },
+      fetchImpl: async (_url, init) => {
+        capturedBody = JSON.parse(init.body);
+        return new Response(JSON.stringify({ id: 'ffffffff-ffff-4fff-8fff-ffffffffffff' }), { status: 200 });
+      },
+    }
+  );
+  assert.equal(res.ok, true);
+  assert.equal(isValidUuid(res.stableId), true);
+  assert.equal(capturedBody.properties.Status.select.name, 'Private');
+  assert.equal(capturedBody.properties.Synthetic.checkbox, false);
+  assert.equal(capturedBody.properties.Alt.rich_text[0].text.content, 'Studio dashboard screenshot');
+  assert.deepEqual(capturedBody.properties.Story.relation, [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }]);
+});
+
+test('github-dispatch-adapter returns dry-run without fetch, gates live deploy, and dispatches when enabled', async () => {
+  const payload = {
+    notionPageId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    contentRevision: 2,
+    title: 'Shipped Cron Worker',
+    slug: 'shipped-cron-worker',
+    markdown: 'Body',
+  };
+
+  const dryAdapter = createGitHubDispatchWebsiteAdapter({
+    enableProductionDeploy: false,
+    fetchImpl: async () => {
+      throw new Error('dry-run must never call GitHub API');
+    },
+  });
+  const dryRes = await dryAdapter.publish(payload, { dryRun: true, idempotencyKey: 'idem-dry-001' });
+  assert.equal(dryRes.outcome, 'dry-run');
+
+  const gatedRes = await dryAdapter.publish(payload, { dryRun: false, idempotencyKey: 'idem-live-001' });
+  assert.equal(gatedRes.outcome, 'permanent-error');
+  assert.match(gatedRes.error, /ENABLE_PRODUCTION_DEPLOY/);
+
+  let dispatchedUrl;
+  let dispatchedBody;
+  const liveAdapter = createGitHubDispatchWebsiteAdapter({
+    repo: 'owner/thedailydeploy',
+    token: 'ghp_test_token',
+    workflowFile: 'publish.yml',
+    enableProductionDeploy: true,
+    fetchImpl: async (url, init) => {
+      dispatchedUrl = String(url);
+      dispatchedBody = JSON.parse(init.body);
+      return new Response(null, { status: 204 });
+    },
+  });
+  const liveRes = await liveAdapter.publish(payload, { dryRun: false, idempotencyKey: 'idem-live-002' });
+  assert.equal(liveRes.outcome, 'published');
+  assert.equal(
+    dispatchedUrl,
+    'https://api.github.com/repos/owner/thedailydeploy/actions/workflows/publish.yml/dispatches'
+  );
+  assert.deepEqual(dispatchedBody, { ref: 'main', inputs: { dry_run: 'false' } });
+});

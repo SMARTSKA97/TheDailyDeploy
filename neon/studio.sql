@@ -52,12 +52,13 @@ CREATE TABLE IF NOT EXISTS dailydeploy.publication_jobs (
   idempotency_key TEXT NOT NULL UNIQUE,
   notion_page_id TEXT NOT NULL,
   content_kind TEXT NOT NULL CHECK (content_kind IN (
-    'article', 'journal', 'tutorial', 'story', 'release-note', 'showcase', 'update'
+    'article', 'journal', 'tutorial', 'story', 'release-note', 'showcase', 'update', 'social-post'
   )),
   destination TEXT NOT NULL CHECK (destination IN (
     'daily-deploy', 'portfolio', 'linkedin', 'facebook', 'x', 'devto',
     'instagram', 'hashnode', 'reddit'
   )),
+  destination_account_id TEXT,
   content_revision INTEGER NOT NULL CHECK (content_revision >= 1),
   approved_revision INTEGER CHECK (approved_revision >= 1),
   approval_hash TEXT NOT NULL,
@@ -83,6 +84,15 @@ CREATE TABLE IF NOT EXISTS dailydeploy.publication_jobs (
 );
 CREATE INDEX IF NOT EXISTS publication_jobs_due_idx ON dailydeploy.publication_jobs(status, scheduled_at_utc);
 CREATE INDEX IF NOT EXISTS publication_jobs_page_idx ON dailydeploy.publication_jobs(notion_page_id, destination);
+CREATE INDEX IF NOT EXISTS publication_jobs_lease_idx ON dailydeploy.publication_jobs(status, lease_expires_at) WHERE status IN ('claimed', 'publishing');
+
+CREATE TABLE IF NOT EXISTS dailydeploy.schema_migrations (
+  version TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO dailydeploy.schema_migrations (version)
+VALUES ('002_studio_job_hardening')
+ON CONFLICT (version) DO NOTHING;
 
 -- 4. Durable immutable publication receipts
 CREATE TABLE IF NOT EXISTS dailydeploy.publication_receipts (

@@ -89,11 +89,23 @@ if (!session.authenticated) {
       var statusEl = document.getElementById('create-status');
       var btn = document.getElementById('create-submit');
       if (!form) return;
+      var idempotencyKey = (window.crypto && typeof window.crypto.randomUUID === 'function')
+        ? window.crypto.randomUUID()
+        : '';
+      var kindToEditorKind = {
+        article: 'publication',
+        tutorial: 'publication',
+        'release-note': 'publication',
+        journal: 'journal',
+        story: 'story',
+        'social-post': 'calendar',
+      };
       form.addEventListener('submit', function (e) {
         e.preventDefault();
         if (btn) btn.disabled = true;
         if (statusEl) statusEl.textContent = 'Creating draft in Notion…';
         var fd = new FormData(form);
+        var kind = String(fd.get('kind') || 'article');
         fetch('/api/studio/content/create/', {
           method: 'POST',
           headers: {
@@ -101,20 +113,24 @@ if (!session.authenticated) {
             'X-Studio-CSRF': csrfToken,
           },
           body: JSON.stringify({
-            kind: String(fd.get('kind') || 'article'),
+            kind: kind,
             platform: String(fd.get('platform') || '') || null,
             title: String(fd.get('title') || ''),
             slug: String(fd.get('slug') || '') || undefined,
             dueAt: String(fd.get('dueAt') || '') || null,
             markdown: String(fd.get('markdown') || ''),
+            idempotencyKey: idempotencyKey || undefined,
           }),
         })
           .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
           .then(function (res) {
             if (!res.ok || !res.data.ok) throw new Error(res.data.error || 'Failed to create draft');
             if (statusEl) statusEl.textContent = 'Created! Redirecting to editor…';
-            if (res.data.pageId) {
-              location.href = '/studio/editor/' + encodeURIComponent(res.data.pageId) + '/';
+            if (res.data.editorUrl) {
+              location.href = res.data.editorUrl;
+            } else if (res.data.pageId) {
+              var edKind = res.data.editorKind || kindToEditorKind[kind] || 'publication';
+              location.href = '/studio/editor/' + encodeURIComponent(res.data.pageId) + '/?kind=' + encodeURIComponent(edKind);
             }
           })
           .catch(function (err) {

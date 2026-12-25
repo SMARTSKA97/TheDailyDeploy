@@ -1,0 +1,16 @@
+{
+  "name": "thedailydeploy-publisher-worker",
+  "main": "./worker/scheduled-publisher.ts",
+  "compatibility_date": "2026-06-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  // Intentionally disabled until live staging verification & explicit authorization.
+  // Enable e.g. ["*/15 * * * *"] only after secrets (DAILYDEPLOY_DATABASE_URL,
+  // NOTION_TOKEN, GITHUB_REPO, GITHUB_DISPATCH_TOKEN) and ENABLE_PRODUCTION_DEPLOY
+  // are configured on this Worker.
+  "triggers": {
+    "crons": []
+  }
+}

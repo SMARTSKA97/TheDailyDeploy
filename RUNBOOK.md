@@ -36,6 +36,9 @@
 - Run `neon/dailydeploy.sql` once as the Neon database owner, set a strong password for `dailydeploy_app`, and store the connection string as a server-side secret:
   - `DAILYDEPLOY_DATABASE_URL` (preferred) or `DATABASE_URL`
 - Never commit connection strings or expose them to `src/pages/` client bundles.
+- For existing installations created from earlier `neon/studio.sql`, apply `neon/migrations/002_studio_job_hardening.sql` to add `destination_account_id`, `'social-post'`, `'dry-run'`, `schema_migrations`, and `publication_jobs_lease_idx`.
+- Job persistence uses single-statement Postgres CTEs (`src/lib/studio/job-repo.ts`) rather than sequential HTTP `batch()` calls, so job state, receipts, and audit rows commit or roll back atomically over Neon's stateless HTTP SQL endpoint.
+- Crashed `claimed` jobs recover automatically on lease expiration; crashed `publishing` jobs are moved to `reconciling` by `reconcileInterruptedPublishingJobs()` to prevent duplicate external posts.
 
 ### 2. Independent Feature Flags / Rollback Switches
 Set in Cloudflare runtime environment variables to disable immediately without a rebuild:
