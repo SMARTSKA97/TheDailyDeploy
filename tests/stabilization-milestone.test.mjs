@@ -972,13 +972,19 @@ test('resolveAdapterForJob decrypts connected credentials, gates disabled/expire
       const id = params[0];
       if (id === 'acct-ok') {
         return {
-          rows: [{ id, platform: 'linkedin', status: 'connected', encrypted_credentials: encrypted.ciphertext, token_expires_at: '2099-01-01T00:00:00Z' }],
+          rows: [{ id, platform: 'linkedin', status: 'connected', capabilities: { liveEnabled: true }, encrypted_credentials: encrypted.ciphertext, token_expires_at: '2099-01-01T00:00:00Z' }],
+          rowCount: 1,
+        };
+      }
+      if (id === 'acct-disabled') {
+        return {
+          rows: [{ id, platform: 'linkedin', status: 'connected', capabilities: { liveEnabled: false }, encrypted_credentials: encrypted.ciphertext, token_expires_at: '2099-01-01T00:00:00Z' }],
           rowCount: 1,
         };
       }
       if (id === 'acct-expired') {
         return {
-          rows: [{ id, platform: 'linkedin', status: 'connected', encrypted_credentials: expiredEnc.ciphertext, token_expires_at: '2020-01-01T00:00:00Z' }],
+          rows: [{ id, platform: 'linkedin', status: 'connected', capabilities: { liveEnabled: true }, encrypted_credentials: expiredEnc.ciphertext, token_expires_at: '2020-01-01T00:00:00Z' }],
           rowCount: 1,
         };
       }
@@ -1012,6 +1018,16 @@ test('resolveAdapterForJob decrypts connected credentials, gates disabled/expire
   });
   const offRes = await off.publish({ notionPageId: 'p', contentRevision: 1, title: 'T', markdown: 'Hi' }, { dryRun: false, idempotencyKey: 'k2' });
   assert.equal(offRes.outcome, 'permanent-error');
+
+  // Per-account liveEnabled=false blocks live publish even when global flag is true
+  const acctOff = await resolveAdapterForJob('linkedin', 'acct-disabled', {
+    db: fakeDb,
+    credentialKey: masterKey,
+    enableSocialPublishing: true,
+    fetchImpl: async () => { throw new Error('must not call when per-account liveEnabled is false'); },
+  });
+  const acctOffRes = await acctOff.publish({ notionPageId: 'p', contentRevision: 1, title: 'T', markdown: 'Hi' }, { dryRun: false, idempotencyKey: 'k2b' });
+  assert.equal(acctOffRes.outcome, 'permanent-error');
 
   // Connected + enabled decrypts and invokes provider
   const live = await resolveAdapterForJob('linkedin', 'acct-ok', {

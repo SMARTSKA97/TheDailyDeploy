@@ -1,7 +1,7 @@
 # CONFIGURATION_CHECKLIST.md — Daily Deploy & Studio
 
 **Updated**: 2026-12-26  
-**Latest Verified Local Suite**: `87/87` unit/mocked-integration tests passed | `npm run build` (`4.29s`) | `verify-deploy` passed (`105` public + `86` server files, `0` secret leaks).
+**Latest Verified Local Suite**: `91/91` unit/mocked-integration tests passed | `npm run build` (`5.73s`) | `verify-deploy` passed (`105` public + `86` server files, `0` secret leaks).
 
 > **Honest Status Boundary**: Production crons, live social posting, and unattended deployments remain **disabled by default**. Live runtime verification against real Notion, Neon Postgres, Cloudflare R2/Workers, and external social APIs has **not** been executed in this environment.
 
@@ -65,8 +65,11 @@ Use the least-privilege `dailydeploy_app` role connection string for `DAILYDEPLO
 ---
 
 ## 5. GitHub Actions (`.github/workflows/publish.yml`)
-- **Secrets**: `NOTION_TOKEN`, `NOTION_PUBLICATIONS_DB_ID`, `NOTION_PARENT_PAGE_ID` (optional), `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
-- **Variables**: `SITE_URL`, `ALLOWED_MEDIA_HOSTS`, `ENABLE_PRODUCTION_DEPLOY`
+- **Production Secrets**: `NOTION_TOKEN`, `NOTION_PUBLICATIONS_DB_ID`, `NOTION_PARENT_PAGE_ID` (optional), `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
+- **Staging Secrets (isolated)**: `CLOUDFLARE_STAGING_API_TOKEN` *(falls back to `CLOUDFLARE_API_TOKEN` only if unset)*
+- **Production Variables**: `SITE_URL`, `ALLOWED_MEDIA_HOSTS`, `ENABLE_PRODUCTION_DEPLOY`
+- **Staging Variables (isolated)**: `STAGING_SITE_URL`, `STAGING_ALLOWED_MEDIA_HOSTS`, `CLOUDFLARE_STAGING_CONFIG` *(optional wrangler config path)*, `ENABLE_STAGING_DEPLOY`
+- **Per-Account Social Live Gate**: In `dailydeploy.platform_accounts`, live publishing requires **both** global `ENABLE_SOCIAL_PUBLISHING=true` **and** per-account `capabilities.liveEnabled === true` (disabled by default on every account).
 
 ---
 

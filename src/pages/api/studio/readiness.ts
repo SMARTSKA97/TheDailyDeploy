@@ -98,6 +98,23 @@ export const GET: APIRoute = async ({ request }) => {
   return new Response(
     JSON.stringify({
       ok: true,
+      states: {
+        database: !hasDbUrl ? 'disabled' : dbConnected ? 'connected' : 'failed',
+        notion: hasNotionToken && hasNotionTarget ? 'configured' : 'disabled',
+        storage: hasR2 ? 'connected' : 'disabled',
+        githubDispatch: hasGithubRepo && hasGithubToken ? 'configured' : 'disabled',
+        staging: env.ENABLE_STAGING_DEPLOY === 'true' ? 'configured' : 'disabled',
+        production: env.ENABLE_PRODUCTION_DEPLOY === 'true' ? 'configured' : 'disabled',
+        social: env.ENABLE_SOCIAL_PUBLISHING === 'true' ? 'configured' : 'disabled',
+        accounts:
+          accounts.expired > 0
+            ? 'expired'
+            : accounts.connected > 0
+              ? 'connected'
+              : accounts.total > 0
+                ? 'configured'
+                : 'disabled',
+      },
       database: { configured: hasDbUrl, connected: dbConnected, migrations, globalPause },
       notion: { tokenConfigured: hasNotionToken, targetConfigured: hasNotionTarget },
       storage: { r2Bound: hasR2 },

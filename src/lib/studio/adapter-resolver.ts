@@ -11,6 +11,7 @@ export interface AccountRow {
   id: string;
   platform: string;
   status: string;
+  capabilities?: Record<string, unknown> | null;
   encrypted_credentials: string | null;
   token_expires_at: string | null;
 }
@@ -68,14 +69,16 @@ export async function resolveAdapterForJob(
   }
 
   const res = await options.db.query<AccountRow>(
-    `SELECT id, platform, status, encrypted_credentials, token_expires_at
+    `SELECT id, platform, status, capabilities, encrypted_credentials, token_expires_at
      FROM dailydeploy.platform_accounts
      WHERE id = $1 AND platform = $2
      LIMIT 1`,
     [destinationAccountId, destination]
   );
   const row = res.rows[0];
-  if (!row || row.status !== 'connected' || !row.encrypted_credentials) {
+  // Require BOTH global flag AND explicit per-account capabilities.liveEnabled === true
+  const accountLiveEnabled = row?.capabilities?.liveEnabled === true;
+  if (!row || row.status !== 'connected' || !accountLiveEnabled || !row.encrypted_credentials) {
     return getPlatformAdapter(destination);
   }
 

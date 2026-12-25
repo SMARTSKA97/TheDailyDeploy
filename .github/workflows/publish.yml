@@ -10,16 +10,20 @@ on:
         default: true
       target:
         description: 'Deployment target (dry-run, staging, production)'
-        required: false
-        type: string
-        default: 'dry-run'
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - staging
+          - production
+        default: dry-run
       job_id:
         description: 'Originating publication job ID for correlation'
         required: false
         type: string
         default: ''
       publication_id:
-        description: 'Notion publication page ID for correlation'
+        description: 'Notion publication page ID for single-publication correlation'
         required: false
         type: string
         default: ''
@@ -33,8 +37,7 @@ on:
         required: false
         type: string
         default: ''
-  # Scheduled publishing intentionally disabled until production Notion credentials
-  # and explicit deployment approval are configured:
+  # Scheduled publishing intentionally disabled until staging rehearsal and explicit authorization:
   # schedule:
   #   - cron: '0 2 * * *' # 07:30 Asia/Kolkata
 
@@ -45,7 +48,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     concurrency:
-      group: daily-deploy-publish
+      group: daily-deploy-publish-${{ inputs.target || 'production' }}
       cancel-in-progress: false
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
@@ -62,31 +65,33 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Sync approved due publications from Notion
+      - name: Validate dispatch target and activation policy
+        env:
+          DEPLOY_TARGET: ${{ inputs.target }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          ENABLE_STAGING_DEPLOY: ${{ vars.ENABLE_STAGING_DEPLOY }}
+          ENABLE_PRODUCTION_DEPLOY: ${{ vars.ENABLE_PRODUCTION_DEPLOY }}
+        run: node scripts/validate-dispatch-policy.mjs
+
+      - name: Sync approved due publications (strictly correlated & isolated)
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_PUBLICATIONS_DB_ID: ${{ secrets.NOTION_PUBLICATIONS_DB_ID }}
           NOTION_PARENT_PAGE_ID: ${{ secrets.NOTION_PARENT_PAGE_ID }}
-          ALLOWED_MEDIA_HOSTS: ${{ vars.ALLOWED_MEDIA_HOSTS }}
+          ALLOWED_MEDIA_HOSTS: ${{ inputs.target == 'staging' && vars.STAGING_ALLOWED_MEDIA_HOSTS || vars.ALLOWED_MEDIA_HOSTS }}
+          ENABLE_STAGING_DEPLOY: ${{ vars.ENABLE_STAGING_DEPLOY }}
           ENABLE_PRODUCTION_DEPLOY: ${{ vars.ENABLE_PRODUCTION_DEPLOY }}
-          SITE_URL: ${{ vars.SITE_URL }}
-        run: |
-          IS_DRY_RUN="false"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
-            IS_DRY_RUN="true"
-          fi
-          if [ "$IS_DRY_RUN" = "true" ]; then
-            node scripts/publish-sync.mjs --dry-run
-          elif [ "${{ vars.ENABLE_PRODUCTION_DEPLOY }}" != "true" ]; then
-            echo "Refusing non-dry-run publish when ENABLE_PRODUCTION_DEPLOY != 'true'."
-            exit 1
-          else
-            node scripts/publish-sync.mjs
-          fi
+          DEPLOY_TARGET: ${{ github.event_name == 'schedule' && 'production' || inputs.target }}
+          PUBLICATION_ID: ${{ inputs.publication_id }}
+          APPROVED_REVISION: ${{ inputs.approved_revision }}
+          CONTENT_FINGERPRINT: ${{ inputs.content_fingerprint }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: node scripts/publish-sync.mjs --target="$DEPLOY_TARGET"
 
       - name: Build static site
         env:
-          SITE_URL: ${{ vars.SITE_URL }}
+          SITE_URL: ${{ inputs.target == 'staging' && vars.STAGING_SITE_URL || vars.SITE_URL }}
         run: npm run build
 
       - name: Run tests
@@ -95,36 +100,56 @@ jobs:
       - name: Verify static build artifacts
         run: npm run verify-deploy
 
-      - name: Deploy to Cloudflare Static Assets
-        if: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+      # STAGING path: deploys to isolated staging project/URL only.
+      # NEVER mutates production Notion status or persists manifests back to main.
+      - name: Deploy to Cloudflare Staging
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.target == 'staging' && inputs.dry_run == false && vars.ENABLE_STAGING_DEPLOY == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_STAGING_CONFIG: ${{ vars.CLOUDFLARE_STAGING_CONFIG }}
+        run: |
+          if [ -n "$CLOUDFLARE_STAGING_CONFIG" ]; then
+            npx wrangler deploy --config "$CLOUDFLARE_STAGING_CONFIG"
+          else
+            npx cf deploy --prebuilt --env staging
+          fi
+
+      - name: Verify staging deployment
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.target == 'staging' && inputs.dry_run == false && vars.ENABLE_STAGING_DEPLOY == 'true' }}
+        run: node scripts/verify-deployment.mjs --url="${{ vars.STAGING_SITE_URL }}"
+
+      # PRODUCTION path: strictly requires target == 'production' AND ENABLE_PRODUCTION_DEPLOY == 'true'.
+      - name: Deploy to Cloudflare Production
+        if: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.target == 'production' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx cf deploy --prebuilt
 
-      - name: Verify live deployment
-        if: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
-        run: node scripts/verify-deployment.mjs --url=${{ vars.SITE_URL }}
+      - name: Verify live production deployment
+        if: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.target == 'production' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+        run: node scripts/verify-deployment.mjs --url="${{ vars.SITE_URL }}"
 
-      - name: Confirm Notion Published status
-        if: ${{ success() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+      - name: Confirm Notion Published status (production only)
+        if: ${{ success() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.target == 'production' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_PUBLICATIONS_DB_ID: ${{ secrets.NOTION_PUBLICATIONS_DB_ID }}
         run: node scripts/confirm-deployment.mjs
 
-      - name: Mark Notion Deploying rows Failed on error
-        if: ${{ failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) }}
+      - name: Mark Notion Deploying rows Failed on production error (production only)
+        if: ${{ failure() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.target == 'production' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_PUBLICATIONS_DB_ID: ${{ secrets.NOTION_PUBLICATIONS_DB_ID }}
         run: node scripts/confirm-deployment.mjs --failed
 
-      - name: Persist updated manifest
-        if: ${{ success() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
+      - name: Persist updated manifest (production only)
+        if: ${{ success() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.target == 'production' && inputs.dry_run == false)) && vars.ENABLE_PRODUCTION_DEPLOY == 'true' }}
         run: |
           git config user.name "daily-deploy-bot"
           git config user.email "bot@thedailydeploy.com"
           git add data/publications public/media/publications
-          git diff --cached --quiet || git commit -m "chore(publish): sync manifest and published entries"
+          git diff --cached --quiet || git commit -m "chore(publish): sync manifest and published entries [job:${{ inputs.job_id || 'scheduled' }}]"
           git push
